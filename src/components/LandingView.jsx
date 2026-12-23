@@ -19,27 +19,58 @@ const FEATURED_GENRE_IDS = [
 const EXPORT_SPECS = [
   {
     format: 'Full Loop WAV',
-    detail: '16-bit, 44.1 kHz stereo mixdown rendered offline through your Master Bus.',
+    detail:
+      '16-bit, 44.1 kHz stereo mixdown rendered offline with Master Bus, Send Reverb/Delay, and extended tails for long samples.',
   },
   {
     format: 'Isolated Stems',
-    detail: 'Download any of the 8 drum channels individually as a phase-aligned WAV loop.',
+    detail:
+      'Download any of the 8 drum channels individually as a phase-aligned WAV loop preserving trim, gain, pitch, and pan.',
   },
   {
     format: 'GM Drum MIDI',
-    detail: 'Standard Type 0 .mid file on Channel 10 preserving swing, velocity, and hi-hat rolls.',
+    detail:
+      'Standard Type 0 .mid file on Channel 10 preserving swing, velocity, and 2×–4× hi-hat rolls.',
   },
   {
     format: 'Portable JSON',
-    detail: 'Export single grooves or your entire Library with custom samples embedded as base64.',
+    detail:
+      'Export single grooves or your entire Library with mixer settings, FX sends, trim markers, and base64-embedded samples.',
   },
 ];
 
 const SPECS = [
-  { value: String(GENRES.length), label: 'Genre profiles' },
-  { value: String(SOUND_KITS.length), label: 'Synthesized kits' },
-  { value: '8', label: 'Mixer channels' },
-  { value: '16-bit', label: 'WAV, stems & MIDI' },
+  { value: String(GENRES.length), label: 'Alphabetical genre profiles' },
+  { value: String(SOUND_KITS.length), label: 'Synthesized drum kits' },
+  { value: '4 Lanes', label: 'Vel · Pitch · Pan · Trim' },
+  { value: 'FX + WAV', label: 'Reverb, delay, stems & MIDI' },
+];
+
+const STUDIO_MODULES = [
+  {
+    num: '05.',
+    title: 'Aligned per-step lanes',
+    body: 'Switch seamlessly below the 16-step grid between Velocity (1–127) with 2×–4× ratchet rolls, bipolar Step Pitch (-12 to +12 st), bipolar Step Pan (L/R), and inline Waveform Trim—all lined up directly beneath every drum pad.',
+    items: ['Per-step Velocity & Rolls', 'Per-step Pitch & Reset', 'Per-step Stereo Pan & Reset'],
+    cta: 'Open Sequencer',
+    action: 'sequencer',
+  },
+  {
+    num: '06.',
+    title: 'Send Reverb & Tempo Delay',
+    body: 'Dial independent Reverb and Delay send levels on each of the 8 channels. Shape a high-passed stereo convolution space and a filtered feedback delay synced to 1/16, 1/8, 1/8D, or 1/4 notes at your current BPM.',
+    items: ['Stereo convolution reverb tail', 'Tempo-synced filtered echo', 'Saved per groove & history'],
+    cta: 'Open Mixer',
+    action: 'mixer',
+  },
+  {
+    num: '07.',
+    title: 'Waveform Trim, Normalize & Gain',
+    body: 'Long samples play their full length without artificial cutoffs. Click or drag directly on the waveform to set Start and End points, toggle Full Range vs Decay Gate, preview with a live playhead, normalize peaks to -0.3 dBFS, or boost gain up to +15.6 dB with clip indicators.',
+    items: ['Auto / Set Start / Set End', 'Peak Normalize (-0.3 dBFS)', 'Gain slider (-20 to +15.6 dB)'],
+    cta: 'Open Sequencer',
+    action: 'sequencer',
+  },
 ];
 
 export default function LandingView({
@@ -80,9 +111,9 @@ export default function LandingView({
                 Build punchy, genre-ready drum loops right in your browser.
               </h1>
               <p className="mt-5 max-w-xl text-base leading-relaxed text-ink-muted sm:text-[17px]">
-                Generate rhythmic patterns across 30 musical styles, sculpt every voice through an
-                8-channel console mixer with your own samples, and bounce clean WAV loops, stems,
-                or MIDI without opening a DAW.
+                Generate patterns across 30 genres, sculpt per-step velocity, pitch, pan, and rolls,
+                trim and normalize long samples right on the waveform, mix through stereo reverb and
+                tempo-synced delay, and bounce clean WAV loops, stems, MIDI, or JSON.
               </p>
 
               <div className="mt-8 flex flex-wrap items-center gap-4">
@@ -119,7 +150,7 @@ export default function LandingView({
                 <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-canvas/70 via-transparent to-canvas/15" />
                 <div className="absolute inset-x-0 bottom-0 flex items-center justify-between gap-4 border-t border-line/70 bg-rack/85 px-4 py-3 backdrop-blur-xs">
                   <span className="font-mono text-xs text-ink-muted">
-                    16 &amp; 32-step grid · 2x–4x hi-hat rolls
+                    16 &amp; 32-step · Pitch, Pan, Rolls &amp; Trim
                   </span>
                   <button
                     type="button"
@@ -168,8 +199,8 @@ export default function LandingView({
             Everything from first idea to finished stems
           </h2>
           <p className="mt-3 text-sm leading-relaxed text-ink-muted sm:text-base">
-            Focused hardware-style tools designed so you can generate, audition, mix, and export
-            without wading through menus.
+            Focused hardware-style tools designed so you can generate, sample, trim, mix, and
+            export without wading through menus.
           </p>
         </div>
 
@@ -183,8 +214,8 @@ export default function LandingView({
               </h3>
               <p className="mt-2.5 max-w-2xl text-sm leading-relaxed text-ink-muted">
                 Every genre uses hand-authored anchor steps, 16-step hit probabilities, swing
-                defaults, BPM ranges, and hi-hat roll rules. Lock any lane you like and roll the
-                rest until the pocket clicks.
+                defaults, BPM ranges, and hi-hat roll rules—sorted alphabetically in the studio.
+                Lock any lane you like, regenerate individual channels, and step through 50 takes.
               </p>
             </div>
 
@@ -259,7 +290,7 @@ export default function LandingView({
             </div>
           </article>
 
-          {/* 02 — Mixer & Sample Folders */}
+          {/* 02 — Mixer & Unified Sample Browser */}
           <article className="flex flex-col overflow-hidden rounded-lg border border-line bg-rack">
             <div className="aspect-[4/3] w-full overflow-hidden border-b border-line bg-well">
               <img
@@ -273,12 +304,13 @@ export default function LandingView({
               <div>
                 <div className="font-mono text-xs text-amber-accent">02.</div>
                 <h3 className="mt-2 font-display text-xl font-semibold text-ink">
-                  Console mixer &amp; sample folders
+                  Console mixer &amp; sample chooser
                 </h3>
                 <p className="mt-2 text-sm leading-relaxed text-ink-muted">
-                  Balance all 8 channels with pitch, decay, drive, pan, mute, solo, and a glued
-                  Master Bus. Replace any voice from your device or browse built-in{' '}
-                  <span className="font-mono text-xs text-ink">samples/</span> folders directly.
+                  Balance all 8 channels with pitch, decay, drive, pan, reverb/delay sends, mute,
+                  solo, and a glued Master Bus. The same sample chooser opens from both Sequencer
+                  and Mixer: browse built-in <span className="font-mono text-xs text-ink">samples/</span>{' '}
+                  folders, reuse saved uploads, upload files, or grab audio straight from a URL.
                 </p>
               </div>
               <div className="mt-5 pt-4 border-t border-line">
@@ -294,7 +326,7 @@ export default function LandingView({
             </div>
           </article>
 
-          {/* 03 — Dynamics, Rolls & History */}
+          {/* 03 — Dynamics, Pitch, Pan, Rolls & History */}
           <article className="flex flex-col overflow-hidden rounded-lg border border-line bg-rack">
             <div className="aspect-[4/3] w-full overflow-hidden border-b border-line bg-well">
               <img
@@ -308,11 +340,12 @@ export default function LandingView({
               <div>
                 <div className="font-mono text-xs text-amber-accent">03.</div>
                 <h3 className="mt-2 font-display text-xl font-semibold text-ink">
-                  Dynamics, rolls &amp; take history
+                  Dynamics, history &amp; full recall
                 </h3>
                 <p className="mt-2 text-sm leading-relaxed text-ink-muted">
-                  Dial per-step velocity (1–127), right-click for 2x–4x ratchet rolls, add
-                  turnaround fills, and step back through up to 50 saved generations automatically.
+                  Add turnaround fills, step back and forth through up to 50 auto-saved takes, and
+                  bookmark favorites to your Library. Every saved groove preserves the full mixer
+                  state—including pan, decay, FX sends, Master Bus, and sample trim/gain settings.
                 </p>
               </div>
               <div className="mt-5 pt-4 border-t border-line">
@@ -338,7 +371,7 @@ export default function LandingView({
               <p className="mt-2.5 max-w-2xl text-sm leading-relaxed text-ink-muted">
                 Every bounce runs cleanly in your browser using OfflineAudioContext—ready to drop
                 straight into Ableton Live, FL Studio, Logic Pro, or share as a self-contained JSON
-                library with custom samples intact.
+                item or full library backup with custom samples and mixer state intact.
               </p>
 
               <div className="mt-6 divide-y divide-line border-t border-b border-line">
@@ -374,6 +407,39 @@ export default function LandingView({
               </button>
             </div>
           </article>
+
+          {/* 05 / 06 / 07 — Deep Studio Modules */}
+          {STUDIO_MODULES.map((mod) => (
+            <article
+              key={mod.num}
+              className="flex flex-col justify-between rounded-lg border border-line bg-rack p-6"
+            >
+              <div>
+                <div className="font-mono text-xs text-amber-accent">{mod.num}</div>
+                <h3 className="mt-2 font-display text-lg font-semibold text-ink sm:text-xl">
+                  {mod.title}
+                </h3>
+                <p className="mt-2.5 text-sm leading-relaxed text-ink-muted">{mod.body}</p>
+                <ul className="mt-4 space-y-1.5 border-t border-line pt-4">
+                  {mod.items.map((item) => (
+                    <li key={item} className="font-mono text-[11px] text-ink">
+                      {item}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+              <div className="mt-5 border-t border-line pt-4">
+                <button
+                  type="button"
+                  onClick={mod.action === 'mixer' ? onOpenMixer : onLaunchSequencer}
+                  className="inline-flex items-center gap-1.5 text-sm font-medium text-amber-accent transition-colors hover:text-amber-bright whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  {mod.cta}
+                  <ArrowRight className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            </article>
+          ))}
         </div>
       </section>
 
