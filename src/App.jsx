@@ -74,14 +74,17 @@ function clonePattern(pattern) {
   const out = {};
   for (const ch of DRUM_CHANNELS) {
     const src = pattern[ch.id] || [];
-    out[ch.id] = Array.from({ length: 32 }, (_, i) =>
-      src[i]
-        ? {
-            ...src[i],
-            pitch: Math.max(-12, Math.min(12, Math.round(Number(src[i].pitch) || 0))),
-          }
-        : { active: false, velocity: 100, roll: 1, pitch: 0 }
-    );
+    out[ch.id] = Array.from({ length: 32 }, (_, i) => {
+      if (!src[i]) {
+        return { active: false, velocity: 100, roll: 1, pitch: 0, pan: 0 };
+      }
+      const rawPan = Number(src[i].pan);
+      return {
+        ...src[i],
+        pitch: Math.max(-12, Math.min(12, Math.round(Number(src[i].pitch) || 0))),
+        pan: Number.isFinite(rawPan) ? Math.max(-1, Math.min(1, rawPan)) : 0,
+      };
+    });
   }
   return out;
 }
@@ -280,11 +283,13 @@ export default function App() {
         );
 
         const stepPitch = Math.max(-12, Math.min(12, Math.round(cell.pitch || 0)));
+        const stepPan = Math.max(-1, Math.min(1, Number(cell.pan) || 0));
         const stepParams =
-          stepPitch !== 0
+          stepPitch !== 0 || stepPan !== 0
             ? {
                 ...chMix,
                 pitch: Math.max(-24, Math.min(24, (chMix?.pitch ?? 0) + stepPitch)),
+                pan: Math.max(-1, Math.min(1, (chMix?.pan ?? 0) + stepPan)),
               }
             : chMix;
 
@@ -495,12 +500,14 @@ export default function App() {
             -12,
             Math.min(12, Math.round(nextRow[stepIndex].pitch || 0))
           );
+          const stepPan = Math.max(-1, Math.min(1, Number(nextRow[stepIndex].pan) || 0));
           const chMix = mixer[channelId];
           const stepParams =
-            stepPitch !== 0
+            stepPitch !== 0 || stepPan !== 0
               ? {
                   ...chMix,
                   pitch: Math.max(-24, Math.min(24, (chMix?.pitch ?? 0) + stepPitch)),
+                  pan: Math.max(-1, Math.min(1, (chMix?.pan ?? 0) + stepPan)),
                 }
               : chMix;
           drumEngine.trigger({
@@ -541,6 +548,28 @@ export default function App() {
   const handleResetChannelPitch = useCallback((channelId) => {
     setPattern((prev) => {
       const nextRow = prev[channelId].map((s) => ({ ...s, pitch: 0 }));
+      return { ...prev, [channelId]: nextRow };
+    });
+    setActivePresetId(null);
+  }, []);
+
+  const handleSetStepPan = useCallback((channelId, stepIndex, pan) => {
+    const num = Number(pan);
+    const clamped = Number.isFinite(num)
+      ? Math.max(-1, Math.min(1, Math.round(num * 50) / 50))
+      : 0;
+    setPattern((prev) => {
+      const nextRow = prev[channelId].map((s, i) =>
+        i === stepIndex ? { ...s, active: true, pan: clamped } : s
+      );
+      return { ...prev, [channelId]: nextRow };
+    });
+    setActivePresetId(null);
+  }, []);
+
+  const handleResetChannelPan = useCallback((channelId) => {
+    setPattern((prev) => {
+      const nextRow = prev[channelId].map((s) => ({ ...s, pan: 0 }));
       return { ...prev, [channelId]: nextRow };
     });
     setActivePresetId(null);
@@ -1171,6 +1200,8 @@ export default function App() {
             onSetStepVelocity={handleSetStepVelocity}
             onSetStepPitch={handleSetStepPitch}
             onResetChannelPitch={handleResetChannelPitch}
+            onSetStepPan={handleSetStepPan}
+            onResetChannelPan={handleResetChannelPan}
             onCycleStepRoll={handleCycleStepRoll}
             onAddFill={handleAddFill}
             onClearPattern={handleClearPattern}

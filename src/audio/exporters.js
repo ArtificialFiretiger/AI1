@@ -101,11 +101,13 @@ export async function renderWavBlob({
       for (let r = 0; r < rollCount; r++) {
         const velFactor = rollCount > 1 ? 0.72 + (r / rollCount) * 0.34 : 1;
         const stepPitch = Math.max(-12, Math.min(12, Math.round(cell.pitch || 0)));
+        const stepPan = Math.max(-1, Math.min(1, Number(cell.pan) || 0));
         const stepParams =
-          stepPitch !== 0
+          stepPitch !== 0 || stepPan !== 0
             ? {
                 ...chMixer,
                 pitch: Math.max(-24, Math.min(24, (chMixer?.pitch ?? 0) + stepPitch)),
+                pan: Math.max(-1, Math.min(1, (chMixer?.pan ?? 0) + stepPan)),
               }
             : chMixer;
         triggerDrumVoice({

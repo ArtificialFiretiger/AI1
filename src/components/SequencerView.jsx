@@ -58,6 +58,8 @@ export default function SequencerView({
   onSetStepVelocity,
   onSetStepPitch,
   onResetChannelPitch,
+  onSetStepPan,
+  onResetChannelPan,
   onCycleStepRoll,
   onAddFill,
   onClearPattern,
@@ -78,6 +80,7 @@ export default function SequencerView({
   const [laneMode, setLaneMode] = useState('velocity');
   const draggingVelocityRef = useRef(false);
   const draggingPitchRef = useRef(false);
+  const draggingPanRef = useRef(false);
 
   const pageOffset = bars === 2 ? activePage * 16 : 0;
   const anySolo = DRUM_CHANNELS.some((ch) => mixer[ch.id]?.solo);
@@ -89,6 +92,9 @@ export default function SequencerView({
   );
   const hasAnyPitchedStep = (pattern[selectedChannel.id] || []).some(
     (s) => s?.active && Math.round(s.pitch || 0) !== 0
+  );
+  const hasAnyPannedStep = (pattern[selectedChannel.id] || []).some(
+    (s) => s?.active && Math.abs(Number(s.pan) || 0) >= 0.02
   );
   const playingPage = Math.floor(Math.max(0, currentStep) / 16);
 
@@ -106,6 +112,15 @@ export default function SequencerView({
     const clamped = Math.max(0, Math.min(1, ratio));
     const semi = Math.max(-12, Math.min(12, Math.round(clamped * 24 - 12)));
     onSetStepPitch(selectedChannel.id, pageOffset + localIdx, semi);
+  };
+
+  const handlePanPointer = (localIdx, e) => {
+    if (!onSetStepPan) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    const ratio = 1 - (e.clientY - rect.top) / rect.height;
+    const clamped = Math.max(0, Math.min(1, ratio));
+    const pan = Math.round((clamped * 2 - 1) * 50) / 50;
+    onSetStepPan(selectedChannel.id, pageOffset + localIdx, Math.abs(pan) < 0.03 ? 0 : pan);
   };
 
   const handleQuickSave = (e) => {
@@ -600,6 +615,11 @@ export default function SequencerView({
                                   <span className="font-mono text-[8px] font-bold leading-none text-canvas tabular-nums">
                                     {cell.pitch > 0 ? `+${cell.pitch}` : cell.pitch}
                                   </span>
+                                ) : Math.abs(Number(cell.pan) || 0) >= 0.03 ? (
+                                  <span className="font-mono text-[8px] font-bold leading-none text-canvas tabular-nums">
+                                    {cell.pan < 0 ? 'L' : 'R'}
+                                    {Math.round(Math.abs(cell.pan) * 100)}
+                                  </span>
                                 ) : (
                                   <span className="h-[3px] w-3 rounded-full bg-amber-bright/95" />
                                 )}
@@ -621,7 +641,11 @@ export default function SequencerView({
                   <div>
                     <div className="flex items-baseline justify-between gap-2">
                       <h2 className="text-sm font-semibold text-ink truncate">
-                        {laneMode === 'pitch' ? 'Step Pitch' : 'Velocity & Rolls'}
+                        {laneMode === 'pitch'
+                          ? 'Step Pitch'
+                          : laneMode === 'pan'
+                          ? 'Step Pan'
+                          : 'Velocity & Rolls'}
                       </h2>
                       <span className="font-mono text-[11px] text-ink-subtle tabular-nums shrink-0">
                         Bar {bars === 2 ? activePage + 1 : 1}
@@ -636,7 +660,7 @@ export default function SequencerView({
                     <button
                       type="button"
                       onClick={() => setLaneMode('velocity')}
-                      className={`flex-1 rounded px-2.5 py-1 text-[11px] font-medium transition-colors cursor-pointer ${
+                      className={`flex-1 rounded px-2 py-1 text-[11px] font-medium transition-colors cursor-pointer ${
                         laneMode === 'velocity'
                           ? 'bg-panel text-ink shadow-xs'
                           : 'text-ink-muted hover:text-ink'
@@ -647,7 +671,7 @@ export default function SequencerView({
                     <button
                       type="button"
                       onClick={() => setLaneMode('pitch')}
-                      className={`flex-1 rounded px-2.5 py-1 text-[11px] font-medium transition-colors cursor-pointer ${
+                      className={`flex-1 rounded px-2 py-1 text-[11px] font-medium transition-colors cursor-pointer ${
                         laneMode === 'pitch'
                           ? 'bg-panel text-amber-bright shadow-xs'
                           : 'text-ink-muted hover:text-ink'
@@ -655,18 +679,40 @@ export default function SequencerView({
                     >
                       Pitch
                     </button>
+                    <button
+                      type="button"
+                      onClick={() => setLaneMode('pan')}
+                      className={`flex-1 rounded px-2 py-1 text-[11px] font-medium transition-colors cursor-pointer ${
+                        laneMode === 'pan'
+                          ? 'bg-panel text-amber-bright shadow-xs'
+                          : 'text-ink-muted hover:text-ink'
+                      }`}
+                    >
+                      Pan
+                    </button>
                   </div>
 
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-[11px] leading-snug text-ink-subtle">
                       {laneMode === 'pitch'
                         ? 'Drag -12 to +12 st · Click chip to zero'
+                        : laneMode === 'pan'
+                        ? 'Drag up R / down L · Click chip to center'
                         : 'Drag bars · Click chip for rolls'}
                     </span>
                     {laneMode === 'pitch' && hasAnyPitchedStep && onResetChannelPitch && (
                       <button
                         type="button"
                         onClick={() => onResetChannelPitch(selectedChannel.id)}
+                        className="text-[11px] font-medium text-amber-accent transition-colors hover:text-amber-bright whitespace-nowrap shrink-0 cursor-pointer"
+                      >
+                        Reset
+                      </button>
+                    )}
+                    {laneMode === 'pan' && hasAnyPannedStep && onResetChannelPan && (
+                      <button
+                        type="button"
+                        onClick={() => onResetChannelPan(selectedChannel.id)}
                         className="text-[11px] font-medium text-amber-accent transition-colors hover:text-amber-bright whitespace-nowrap shrink-0 cursor-pointer"
                       >
                         Reset
@@ -743,7 +789,7 @@ export default function SequencerView({
                       );
                     })}
                   </div>
-                ) : (
+                ) : laneMode === 'pitch' ? (
                   <div
                     className="grid grid-cols-16 gap-1.5"
                     onPointerUp={() => {
@@ -830,6 +876,98 @@ export default function SequencerView({
                                 ? `+${stepPitch}`
                                 : `${stepPitch}`
                               : '–'}
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <div
+                    className="grid grid-cols-16 gap-1.5"
+                    onPointerUp={() => {
+                      draggingPanRef.current = false;
+                    }}
+                    onPointerLeave={() => {
+                      draggingPanRef.current = false;
+                    }}
+                  >
+                    {selectedSteps.map((cell, i) => {
+                      const globalIdx = pageOffset + i;
+                      const stepPan = Math.max(-1, Math.min(1, Number(cell?.pan) || 0));
+                      const isCentered = Math.abs(stepPan) < 0.03;
+                      const isCurrent = isPlaying && currentStep === globalIdx;
+                      const absPct = Math.abs(stepPan) * 50;
+                      const label = isCentered
+                        ? 'C'
+                        : `${stepPan < 0 ? 'L' : 'R'}${Math.round(Math.abs(stepPan) * 100)}`;
+
+                      return (
+                        <div
+                          key={i}
+                          className={`flex flex-col items-center gap-1.5 ${
+                            i > 0 && i % 4 === 0 ? 'ml-1' : ''
+                          }`}
+                        >
+                          <div
+                            role="slider"
+                            tabIndex={0}
+                            aria-label={`${selectedChannel.name} step ${globalIdx + 1} pan`}
+                            aria-valuemin={-100}
+                            aria-valuemax={100}
+                            aria-valuenow={Math.round(stepPan * 100)}
+                            onPointerDown={(e) => {
+                              draggingPanRef.current = true;
+                              handlePanPointer(i, e);
+                            }}
+                            onPointerMove={(e) => {
+                              if (draggingPanRef.current) {
+                                handlePanPointer(i, e);
+                              }
+                            }}
+                            onDoubleClick={() => {
+                              if (cell?.active && onSetStepPan) {
+                                onSetStepPan(selectedChannel.id, globalIdx, 0);
+                              }
+                            }}
+                            className={`relative h-24 w-full cursor-ns-resize overflow-hidden rounded border bg-well touch-none select-none ${
+                              isCurrent ? 'border-amber-bright/80' : 'border-line'
+                            }`}
+                          >
+                            {/* Center pan line */}
+                            <div className="pointer-events-none absolute inset-x-0 top-1/2 h-px -translate-y-1/2 bg-line-strong" />
+
+                            {cell?.active && !isCentered && (
+                              <div
+                                className="absolute inset-x-0 bg-amber-accent/85 transition-[height,top,bottom] duration-75"
+                                style={
+                                  stepPan > 0
+                                    ? { bottom: '50%', height: `${absPct}%` }
+                                    : { top: '50%', height: `${absPct}%` }
+                                }
+                              />
+                            )}
+
+                            {cell?.active && isCentered && (
+                              <div className="pointer-events-none absolute inset-x-1 top-1/2 h-[3px] -translate-y-1/2 rounded-full bg-amber-bright/60" />
+                            )}
+                          </div>
+
+                          <button
+                            type="button"
+                            disabled={!cell?.active}
+                            onClick={() => {
+                              if (onSetStepPan) {
+                                onSetStepPan(selectedChannel.id, globalIdx, 0);
+                              }
+                            }}
+                            title="Reset step pan to Center"
+                            className={`w-full rounded border py-0.5 font-mono text-[10px] tabular-nums transition-colors cursor-pointer disabled:opacity-25 ${
+                              cell?.active && !isCentered
+                                ? 'border-amber-accent/60 bg-amber-accent/20 text-amber-bright'
+                                : 'border-line bg-well text-ink-subtle hover:text-ink'
+                            }`}
+                          >
+                            {cell?.active ? label : '–'}
                           </button>
                         </div>
                       );

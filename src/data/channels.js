@@ -222,6 +222,7 @@ export function createEmptyPattern(length = 32) {
       velocity: 100,
       roll: 1,
       pitch: 0,
+      pan: 0,
     }));
     return acc;
   }, {});
