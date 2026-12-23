@@ -16,6 +16,7 @@ import { drumEngine } from './audio/synthEngine.js';
 import SequencerView from './components/SequencerView.jsx';
 import MixerView from './components/MixerView.jsx';
 import LibraryView from './components/LibraryView.jsx';
+import LandingView from './components/LandingView.jsx';
 import ExportModal from './components/ExportModal.jsx';
 import SampleBrowserModal from './components/SampleBrowserModal.jsx';
 import HistoryDrawer from './components/HistoryDrawer.jsx';
@@ -66,7 +67,7 @@ function clonePattern(pattern) {
 export default function App() {
   const initialPreset = STARTER_PRESETS[0];
 
-  const [view, setView] = useState('sequencer');
+  const [view, setView] = useState('landing');
   const [isExportOpen, setIsExportOpen] = useState(false);
   const [sampleBrowserChannelId, setSampleBrowserChannelId] = useState(null);
 
@@ -378,8 +379,39 @@ export default function App() {
         density,
         pattern: next,
       });
+      return { genre: g, nextPattern: next };
     },
     [density, bars, lockedChannels, pattern, recordHistory]
+  );
+
+  const handlePreviewGenre = useCallback(
+    (targetGenreId) => {
+      const { genre: g, nextPattern } = handleGenreChange(targetGenreId);
+      stateRef.current = {
+        ...stateRef.current,
+        pattern: nextPattern,
+        bpm: g.defaultBpm,
+        swing: g.defaultSwing,
+        kitId: g.defaultKit,
+      };
+      if (isPlaying) stopPlayback();
+      startPlayback();
+    },
+    [handleGenreChange, isPlaying, stopPlayback, startPlayback]
+  );
+
+  const handleAuditionKit = useCallback(
+    (nextKit) => {
+      setKitId(nextKit);
+      drumEngine.unlock();
+      drumEngine.trigger({
+        channelId: 'kick',
+        velocity: 108,
+        kitId: nextKit,
+        channelParams: mixer.kick,
+      });
+    },
+    [mixer]
   );
 
   const handleRegenerateChannel = useCallback(
@@ -811,7 +843,7 @@ export default function App() {
         <div className="mx-auto flex h-16 max-w-[1380px] items-center justify-between gap-8 px-4 sm:px-6">
           <button
             type="button"
-            onClick={() => setView('sequencer')}
+            onClick={() => setView('landing')}
             className="font-display text-lg font-bold tracking-tight text-ink whitespace-nowrap shrink-0 cursor-pointer"
           >
             Drumsmith
@@ -842,14 +874,24 @@ export default function App() {
             })}
           </nav>
 
-          <button
-            type="button"
-            onClick={() => setIsExportOpen(true)}
-            className="inline-flex items-center gap-2 rounded-md bg-amber-accent px-4 py-2 text-xs font-semibold text-canvas transition-colors hover:bg-amber-bright whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            <Download className="h-3.5 w-3.5" />
-            Export
-          </button>
+          {view === 'landing' ? (
+            <button
+              type="button"
+              onClick={() => setView('sequencer')}
+              className="inline-flex items-center gap-2 rounded-md bg-amber-accent px-4 py-2 text-xs font-semibold text-canvas transition-colors hover:bg-amber-bright whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              Launch Studio
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setIsExportOpen(true)}
+              className="inline-flex items-center gap-2 rounded-md bg-amber-accent px-4 py-2 text-xs font-semibold text-canvas transition-colors hover:bg-amber-bright whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <Download className="h-3.5 w-3.5" />
+              Export
+            </button>
+          )}
         </div>
       </header>
 
@@ -867,6 +909,24 @@ export default function App() {
               {notice.text}
             </div>
           </div>
+        )}
+        {view === 'landing' && (
+          <LandingView
+            activeGenreId={genreId}
+            activeKitId={kitId}
+            isPlaying={isPlaying}
+            onLaunchSequencer={() => setView('sequencer')}
+            onOpenMixer={() => setView('mixer')}
+            onOpenLibrary={() => setView('library')}
+            onOpenExport={() => setIsExportOpen(true)}
+            onSelectGenreAndOpen={(gId) => {
+              handleGenreChange(gId);
+              setView('sequencer');
+            }}
+            onPreviewGenre={handlePreviewGenre}
+            onStopPlayback={stopPlayback}
+            onAuditionKit={handleAuditionKit}
+          />
         )}
         {view === 'sequencer' && (
           <SequencerView
