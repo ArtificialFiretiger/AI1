@@ -563,22 +563,15 @@ export default function SequencerView({
                         </button>
                       </>
                     ) : (
-                      <label
-                        title={`Load custom sample for ${ch.name} (WAV, MP3, M4A, OGG)`}
+                      <button
+                        type="button"
+                        title={`Choose or upload sample for ${ch.name}`}
+                        aria-label={`Choose or upload sample for ${ch.name}`}
+                        onClick={() => onOpenSampleBrowser?.(ch.id)}
                         className="inline-flex h-8 w-7 cursor-pointer items-center justify-center rounded border border-line bg-well text-ink-subtle transition-colors hover:border-line-strong hover:text-ink shrink-0"
                       >
                         <Upload className="h-3.5 w-3.5" />
-                        <input
-                          type="file"
-                          aria-label={`Upload audio sample for ${ch.name}`}
-                          className="sr-only"
-                          onChange={(e) => {
-                            const file = e.target.files?.[0];
-                            if (file) onLoadSample(ch.id, file);
-                            e.target.value = '';
-                          }}
-                        />
-                      </label>
+                      </button>
                     )}
                   </div>
 
@@ -775,11 +768,11 @@ export default function SequencerView({
                     sampleStart={mixer[selectedChannel.id]?.sampleStart ?? 0}
                     sampleEnd={mixer[selectedChannel.id]?.sampleEnd ?? 1}
                     sampleHold={mixer[selectedChannel.id]?.sampleHold !== false}
+                    sampleGain={mixer[selectedChannel.id]?.sampleGain ?? 1}
                     pitch={mixer[selectedChannel.id]?.pitch ?? 0}
                     volume={mixer[selectedChannel.id]?.volume ?? 0.9}
                     decay={mixer[selectedChannel.id]?.decay ?? 0.5}
                     onChangeTrim={(patch) => onUpdateChannel(selectedChannel.id, patch)}
-                    onUploadSample={(file) => onLoadSample(selectedChannel.id, file)}
                     onOpenSampleBrowser={
                       onOpenSampleBrowser
                         ? () => onOpenSampleBrowser(selectedChannel.id)

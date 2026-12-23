@@ -69,6 +69,7 @@ export default function SampleTrimModal({
             sampleStart={channelMixer?.sampleStart ?? 0}
             sampleEnd={channelMixer?.sampleEnd ?? 1}
             sampleHold={channelMixer?.sampleHold !== false}
+            sampleGain={channelMixer?.sampleGain ?? 1}
             pitch={channelMixer?.pitch ?? 0}
             volume={channelMixer?.volume ?? 0.9}
             decay={channelMixer?.decay ?? 0.5}

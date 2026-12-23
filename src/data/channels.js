@@ -211,6 +211,7 @@ export function createInitialMixer() {
       sampleStart: 0,
       sampleEnd: 1,
       sampleHold: true,
+      sampleGain: 1,
       muted: false,
       solo: false,
     };

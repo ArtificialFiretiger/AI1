@@ -623,7 +623,7 @@ export default function App() {
   }, []);
 
   const resetSampleTrim = useCallback((channelId) => {
-    const patch = { sampleStart: 0, sampleEnd: 1, sampleHold: true };
+    const patch = { sampleStart: 0, sampleEnd: 1, sampleHold: true, sampleGain: 1 };
     setMixer((prev) => ({
       ...prev,
       [channelId]: { ...prev[channelId], ...patch },

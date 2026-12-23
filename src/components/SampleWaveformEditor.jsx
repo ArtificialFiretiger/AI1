@@ -1,13 +1,40 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { FolderOpen, Play, RotateCcw, Square, Upload } from 'lucide-react';
+import { FolderOpen, Maximize2, Play, RotateCcw, Square, Upload, Volume2 } from 'lucide-react';
 import { drumEngine } from '../audio/synthEngine.js';
 
 const MIN_SLICE_GAP = 0.005; // 0.5% minimum slice width
+const MIN_SAMPLE_GAIN = 0.1; // ~ -20 dB
+const MAX_SAMPLE_GAIN = 6.0; // ~ +15.6 dB
+const NORMALIZE_TARGET_PEAK = 0.966; // -0.3 dBFS
 
 function formatSeconds(sec) {
   if (!Number.isFinite(sec) || sec < 0) return '0.000s';
   if (sec >= 10) return `${sec.toFixed(2)}s`;
   return `${sec.toFixed(3)}s`;
+}
+
+function formatDb(linearGain) {
+  const safe = Math.max(0.0001, Number(linearGain) || 1);
+  const db = 20 * Math.log10(safe);
+  if (Math.abs(db) < 0.05) return '0.0 dB';
+  return `${db > 0 ? '+' : ''}${db.toFixed(1)} dB`;
+}
+
+function computeSlicePeak(buffer, startNorm, endNorm) {
+  if (!buffer) return 0;
+  const numCh = buffer.numberOfChannels;
+  const totalFrames = buffer.length;
+  const startFrame = Math.max(0, Math.min(totalFrames - 1, Math.floor(startNorm * totalFrames)));
+  const endFrame = Math.max(startFrame + 1, Math.min(totalFrames, Math.ceil(endNorm * totalFrames)));
+  let peak = 0;
+  for (let c = 0; c < numCh; c++) {
+    const data = buffer.getChannelData(c);
+    for (let f = startFrame; f < endFrame; f++) {
+      const abs = Math.abs(data[f]);
+      if (abs > peak) peak = abs;
+    }
+  }
+  return peak;
 }
 
 function computePeaks(buffer, buckets) {
@@ -52,6 +79,7 @@ export default function SampleWaveformEditor({
   sampleStart = 0,
   sampleEnd = 1,
   sampleHold = true,
+  sampleGain = 1,
   pitch = 0,
   volume = 0.9,
   decay = 0.5,
@@ -76,11 +104,17 @@ export default function SampleWaveformEditor({
     safeStart + MIN_SLICE_GAP,
     Math.min(1, Number.isFinite(Number(sampleEnd)) ? Number(sampleEnd) : 1)
   );
+  const rawGain = Number(sampleGain);
+  const safeGain = Number.isFinite(rawGain)
+    ? Math.max(MIN_SAMPLE_GAIN, Math.min(MAX_SAMPLE_GAIN, rawGain))
+    : 1;
   const totalDur = buffer ? buffer.duration : 0;
   const startSec = safeStart * totalDur;
   const endSec = safeEnd * totalDur;
   const lengthSec = Math.max(0, endSec - startSec);
   const isTrimmed = safeStart > 0.001 || safeEnd < 0.999;
+  const isGainChanged = Math.abs(safeGain - 1) > 0.01;
+  const isModified = isTrimmed || isGainChanged;
 
   const stopPreview = useCallback(() => {
     if (previewRafRef.current) {
@@ -131,7 +165,7 @@ export default function SampleWaveformEditor({
     return computePeaks(buffer, buckets);
   }, [buffer, widthPx]);
 
-  // Draw waveform, dimmed trim masks, markers, and live playhead
+  // Draw waveform (scaled live by sampleGain), dimmed trim masks, markers, and live playhead
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas || !buffer) return;
@@ -175,7 +209,7 @@ export default function SampleWaveformEditor({
     ctx.fillStyle = 'rgba(245, 158, 11, 0.08)';
     ctx.fillRect(startX, 0, Math.max(0, endX - startX), heightPx);
 
-    // Draw waveform bars
+    // Draw waveform bars scaled by sampleGain
     const barCount = peaks.length;
     const stepX = widthPx / Math.max(1, barCount);
     const barW = Math.max(1, stepX * 0.72);
@@ -185,12 +219,17 @@ export default function SampleWaveformEditor({
       const x = i * stepX;
       const cx = x + barW / 2;
       const inRegion = cx >= startX && cx <= endX;
-      const [min, max] = peaks[i];
-      const yTop = midY - max * amp;
-      const yBot = midY - min * amp;
+      const [rawMin, rawMax] = peaks[i];
+      const scaledMin = rawMin * safeGain;
+      const scaledMax = rawMax * safeGain;
+      const isClipping = inRegion && (scaledMax > 1.01 || scaledMin < -1.01);
+      const clampedMin = Math.max(-1, Math.min(1, scaledMin));
+      const clampedMax = Math.max(-1, Math.min(1, scaledMax));
+      const yTop = midY - clampedMax * amp;
+      const yBot = midY - clampedMin * amp;
       const barH = Math.max(1.5, yBot - yTop);
 
-      ctx.fillStyle = inRegion ? '#F59E0B' : '#333B4A';
+      ctx.fillStyle = inRegion ? (isClipping ? '#EF4444' : '#F59E0B') : '#333B4A';
       ctx.fillRect(x, yTop, barW, barH);
     }
 
@@ -251,7 +290,7 @@ export default function SampleWaveformEditor({
       ctx.lineTo(px, heightPx);
       ctx.stroke();
     }
-  }, [buffer, peaks, widthPx, heightPx, safeStart, safeEnd, totalDur, playheadNorm]);
+  }, [buffer, peaks, widthPx, heightPx, safeStart, safeEnd, safeGain, totalDur, playheadNorm]);
 
   const ratioFromClientX = useCallback((clientX) => {
     const el = canvasRef.current;
@@ -311,6 +350,17 @@ export default function SampleWaveformEditor({
     dragModeRef.current = null;
   };
 
+  const handleNormalize = () => {
+    if (!buffer || !onChangeTrim) return;
+    const peak = computeSlicePeak(buffer, safeStart, safeEnd);
+    if (peak <= 0.0001) return;
+    const target = Math.max(
+      MIN_SAMPLE_GAIN,
+      Math.min(MAX_SAMPLE_GAIN, NORMALIZE_TARGET_PEAK / peak)
+    );
+    onChangeTrim({ sampleGain: Math.round(target * 100) / 100 });
+  };
+
   const handleTogglePreview = () => {
     if (isPreviewing) {
       stopPreview();
@@ -323,6 +373,7 @@ export default function SampleWaveformEditor({
       endNorm: safeEnd,
       pitch,
       volume,
+      sampleGain: safeGain,
       decay,
       sampleHold,
     });
@@ -348,7 +399,7 @@ export default function SampleWaveformEditor({
 
   const handleReset = () => {
     stopPreview();
-    onChangeTrim?.({ sampleStart: 0, sampleEnd: 1 });
+    onChangeTrim?.({ sampleStart: 0, sampleEnd: 1, sampleGain: 1 });
   };
 
   if (!buffer) {
@@ -400,7 +451,7 @@ export default function SampleWaveformEditor({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2 min-w-0">
           {sampleName && (
-            <span className="truncate max-w-[240px] rounded border border-amber-accent/35 bg-amber-accent/10 px-2 py-0.5 font-mono text-[10px] text-amber-bright">
+            <span className="truncate max-w-[220px] rounded border border-amber-accent/35 bg-amber-accent/10 px-2 py-0.5 font-mono text-[10px] text-amber-bright">
               {sampleName}
             </span>
           )}
@@ -447,7 +498,16 @@ export default function SampleWaveformEditor({
           </button>
         </div>
 
-        <div className="flex items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <button
+            type="button"
+            onClick={handleNormalize}
+            title="Normalize sample gain to -0.3 dBFS based on the selected region"
+            className="inline-flex items-center gap-1 rounded-md border border-line bg-panel px-2.5 py-1 text-[11px] font-medium text-ink transition-colors hover:border-amber-accent hover:text-amber-bright whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <Maximize2 className="h-3 w-3" />
+            Normalize
+          </button>
           <button
             type="button"
             onClick={handleTogglePreview}
@@ -472,8 +532,8 @@ export default function SampleWaveformEditor({
           <button
             type="button"
             onClick={handleReset}
-            disabled={!isTrimmed}
-            title="Reset start and end to full sample"
+            disabled={!isModified}
+            title="Reset start, end, and sample gain"
             className="inline-flex items-center gap-1 rounded-md border border-line bg-panel px-2.5 py-1 text-[11px] font-medium text-ink-muted transition-colors hover:border-line-strong hover:text-ink disabled:opacity-35 whitespace-nowrap shrink-0 cursor-pointer"
           >
             <RotateCcw className="h-3 w-3" />
@@ -499,8 +559,8 @@ export default function SampleWaveformEditor({
         />
       </div>
 
-      {/* Readouts */}
-      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+      {/* Readouts & Sample Gain Control */}
+      <div className="flex flex-wrap items-center justify-between gap-3 text-[11px]">
         <div className="flex flex-wrap items-center gap-3 font-mono tabular-nums">
           <span className="text-ink-muted">
             Start <span className="text-amber-bright">{formatSeconds(startSec)}</span>
@@ -515,9 +575,37 @@ export default function SampleWaveformEditor({
             Total {formatSeconds(totalDur)}
           </span>
         </div>
-        <span className="text-ink-subtle">
-          Click or drag waveform · Shift+click sets End
-        </span>
+
+        <div className="flex items-center gap-2.5">
+          <Volume2 className="h-3.5 w-3.5 text-ink-subtle shrink-0" />
+          <label className="flex items-center gap-2">
+            <span className="text-ink-muted whitespace-nowrap">Gain</span>
+            <input
+              type="range"
+              min={MIN_SAMPLE_GAIN}
+              max={MAX_SAMPLE_GAIN}
+              step={0.05}
+              value={safeGain}
+              aria-label={`${channel?.name || 'Sample'} gain`}
+              onChange={(e) =>
+                onChangeTrim?.({ sampleGain: parseFloat(e.target.value) })
+              }
+              className="studio-slider w-28"
+            />
+          </label>
+          <button
+            type="button"
+            onClick={() => onChangeTrim?.({ sampleGain: 1 })}
+            title="Click to reset sample gain to 0.0 dB"
+            className={`min-w-[54px] rounded border px-1.5 py-0.5 text-center font-mono text-[10px] tabular-nums transition-colors cursor-pointer ${
+              isGainChanged
+                ? 'border-amber-accent/50 bg-amber-accent/15 text-amber-bright'
+                : 'border-line bg-well text-ink-muted hover:text-ink'
+            }`}
+          >
+            {formatDb(safeGain)}
+          </button>
+        </div>
       </div>
     </div>
   );

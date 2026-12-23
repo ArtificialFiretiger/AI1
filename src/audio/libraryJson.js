@@ -40,6 +40,7 @@ export function normalizeMixer(rawMixer) {
       sampleStart,
       sampleEnd,
       sampleHold: src?.sampleHold !== false,
+      sampleGain: clampNumber(src?.sampleGain, 0.1, 6, 1),
       muted: Boolean(src?.muted),
       solo: Boolean(src?.solo),
     };

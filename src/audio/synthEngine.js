@@ -300,23 +300,26 @@ export function triggerDrumVoice({
       ? fullPlayDur
       : Math.max(0.04, fullPlayDur * decayPct);
 
+    const rawGain = Number(channelParams.sampleGain);
+    const sampleGain = Number.isFinite(rawGain) ? Math.max(0.1, Math.min(6, rawGain)) : 1;
+
     const env = ctx.createGain();
     const fadeIn = Math.min(0.004, playDur * 0.15);
     if (fadeIn > 0.0005) {
       env.gain.setValueAtTime(0.0001, time);
-      env.gain.linearRampToValueAtTime(1, time + fadeIn);
+      env.gain.linearRampToValueAtTime(sampleGain, time + fadeIn);
     } else {
-      env.gain.setValueAtTime(1, time);
+      env.gain.setValueAtTime(sampleGain, time);
     }
 
     if (useFullSlice) {
       const fadeOut = Math.min(0.015, playDur * 0.2);
       const holdUntil = Math.max(time + fadeIn, time + playDur - fadeOut);
-      env.gain.setValueAtTime(1, holdUntil);
+      env.gain.setValueAtTime(sampleGain, holdUntil);
       env.gain.exponentialRampToValueAtTime(0.0001, time + playDur);
     } else {
       const holdUntil = Math.max(time + fadeIn, time + playDur * 0.65);
-      env.gain.setValueAtTime(1, holdUntil);
+      env.gain.setValueAtTime(sampleGain, holdUntil);
       env.gain.exponentialRampToValueAtTime(0.0001, time + playDur);
     }
 
@@ -1065,6 +1068,7 @@ class LiveDrumEngine {
     endNorm = 1,
     pitch = 0,
     volume = 0.9,
+    sampleGain = 1,
     decay = 0.5,
     sampleHold = true,
   }) {
@@ -1088,8 +1092,10 @@ class LiveDrumEngine {
     src.buffer = buf;
     src.playbackRate.setValueAtTime(pitchRatio, now);
 
+    const rawGain = Number(sampleGain);
+    const clampedSampleGain = Number.isFinite(rawGain) ? Math.max(0.1, Math.min(6, rawGain)) : 1;
     const env = ctx.createGain();
-    const gainLevel = Math.max(0.05, Math.min(1.1, Number(volume) || 0.9));
+    const gainLevel = Math.max(0.05, Math.min(6.6, (Number(volume) || 0.9) * clampedSampleGain));
     const fadeIn = Math.min(0.004, playDur * 0.15);
     const fadeOut = Math.min(0.015, playDur * 0.2);
     env.gain.setValueAtTime(0.0001, now);
