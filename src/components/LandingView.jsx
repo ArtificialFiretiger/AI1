@@ -111,7 +111,7 @@ export default function LandingView({
                 Build punchy, genre-ready drum loops right in your browser.
               </h1>
               <p className="mt-5 max-w-xl text-base leading-relaxed text-ink-muted sm:text-[17px]">
-                Generate patterns across 30 genres, sculpt per-step velocity, pitch, pan, and rolls,
+                Generate patterns across {GENRES.length} genres, sculpt per-step velocity, pitch, pan, and rolls,
                 trim and normalize long samples right on the waveform, mix through stereo reverb and
                 tempo-synced delay, and bounce clean WAV loops, stems, MIDI, or JSON.
               </p>
@@ -491,7 +491,7 @@ export default function LandingView({
           <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
             <div>
               <h2 className="font-display text-2xl font-bold tracking-tight text-ink sm:text-3xl">
-                30 rhythmic genre profiles
+                {GENRES.length} rhythmic genre profiles
               </h2>
               <p className="mt-2 max-w-xl text-sm text-ink-muted">
                 Select any style below to load its tempo, swing, drum kit, and probability map
