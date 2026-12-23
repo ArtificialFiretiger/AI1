@@ -18,8 +18,17 @@ import MixerView from './components/MixerView.jsx';
 import LibraryView from './components/LibraryView.jsx';
 import ExportModal from './components/ExportModal.jsx';
 import SampleBrowserModal from './components/SampleBrowserModal.jsx';
+import HistoryDrawer from './components/HistoryDrawer.jsx';
+import {
+  countEmbeddedSamples,
+  exportFullLibraryJson,
+  exportLibraryItemJson,
+  parseLibraryImportJson,
+} from './audio/libraryJson.js';
 
 const STORAGE_KEY = 'drumsmith_saved_grooves_v1';
+const HISTORY_STORAGE_KEY = 'drumsmith_history_v1';
+const MAX_HISTORY_ITEMS = 50;
 
 function loadSavedGrooves() {
   try {
@@ -27,6 +36,17 @@ function loadSavedGrooves() {
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function loadHistory() {
+  try {
+    const raw = localStorage.getItem(HISTORY_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.slice(0, MAX_HISTORY_ITEMS) : [];
   } catch {
     return [];
   }
@@ -72,6 +92,9 @@ export default function App() {
   const [customSamples, setCustomSamples] = useState({});
   const [savedGrooves, setSavedGrooves] = useState(() => loadSavedGrooves());
   const [activePresetId, setActivePresetId] = useState(initialPreset.id);
+  const [history, setHistory] = useState(() => loadHistory());
+  const [activeHistoryId, setActiveHistoryId] = useState(null);
+  const [isHistoryOpen, setIsHistoryOpen] = useState(false);
 
   const [isPlaying, setIsPlaying] = useState(false);
   const [currentStep, setCurrentStep] = useState(-1);
@@ -115,6 +138,31 @@ export default function App() {
       // Ignore storage quota errors
     }
   }, [savedGrooves]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(HISTORY_STORAGE_KEY, JSON.stringify(history));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [history]);
+
+  const recordHistory = useCallback((snapshot) => {
+    const entry = {
+      id: `hist-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      createdAt: new Date().toISOString(),
+      source: snapshot.source || 'Generated',
+      genreId: snapshot.genreId,
+      kitId: snapshot.kitId,
+      bpm: snapshot.bpm,
+      swing: snapshot.swing,
+      bars: snapshot.bars,
+      density: snapshot.density,
+      pattern: clonePattern(snapshot.pattern),
+    };
+    setHistory((prev) => [entry, ...prev].slice(0, MAX_HISTORY_ITEMS));
+    setActiveHistoryId(entry.id);
+  }, []);
 
   // Global iOS/iPadOS audio unlock on first direct user interaction
   useEffect(() => {
@@ -291,8 +339,18 @@ export default function App() {
     });
     setPattern(next);
     setActivePresetId(null);
+    recordHistory({
+      source: 'Generated',
+      genreId,
+      kitId,
+      bpm,
+      swing,
+      bars,
+      density,
+      pattern: next,
+    });
     drumEngine.unlock();
-  }, [genreId, density, lockedChannels, pattern]);
+  }, [genreId, kitId, bpm, swing, bars, density, lockedChannels, pattern, recordHistory]);
 
   const handleGenreChange = useCallback(
     (newGenreId) => {
@@ -310,20 +368,42 @@ export default function App() {
       });
       setPattern(next);
       setActivePresetId(null);
+      recordHistory({
+        source: `${g.name} preset`,
+        genreId: g.id,
+        kitId: g.defaultKit,
+        bpm: g.defaultBpm,
+        swing: g.defaultSwing,
+        bars,
+        density,
+        pattern: next,
+      });
     },
-    [density, lockedChannels, pattern]
+    [density, bars, lockedChannels, pattern, recordHistory]
   );
 
   const handleRegenerateChannel = useCallback(
     (channelId) => {
-      setPattern((prev) => ({
-        ...prev,
+      const ch = DRUM_CHANNELS.find((c) => c.id === channelId);
+      const nextPattern = {
+        ...pattern,
         [channelId]: generateChannelSteps(channelId, genreId, density, 32),
-      }));
+      };
+      setPattern(nextPattern);
       setActivePresetId(null);
+      recordHistory({
+        source: `${ch ? ch.name : channelId} regen`,
+        genreId,
+        kitId,
+        bpm,
+        swing,
+        bars,
+        density,
+        pattern: nextPattern,
+      });
       handleAudition(channelId);
     },
-    [genreId, density, handleAudition]
+    [pattern, genreId, kitId, bpm, swing, bars, density, handleAudition, recordHistory]
   );
 
   const handleToggleStep = useCallback(
@@ -371,9 +451,20 @@ export default function App() {
   }, []);
 
   const handleAddFill = useCallback(() => {
-    setPattern((prev) => addTurnaroundFill(prev, bars * 16));
+    const nextPattern = addTurnaroundFill(pattern, bars * 16);
+    setPattern(nextPattern);
     setActivePresetId(null);
-  }, [bars]);
+    recordHistory({
+      source: 'Fill added',
+      genreId,
+      kitId,
+      bpm,
+      swing,
+      bars,
+      density,
+      pattern: nextPattern,
+    });
+  }, [pattern, genreId, kitId, bpm, swing, bars, density, recordHistory]);
 
   const handleClearPattern = useCallback(() => {
     setPattern(createEmptyPattern(32));
@@ -464,6 +555,7 @@ export default function App() {
 
   const handleSaveGroove = useCallback(
     (name) => {
+      const samples = drumEngine.serializeCustomSamples();
       const entry = {
         id: `user-${Date.now()}`,
         name,
@@ -474,15 +566,23 @@ export default function App() {
         bars,
         createdAt: new Date().toISOString().slice(0, 10),
         pattern: clonePattern(pattern),
+        samples,
       };
       setSavedGrooves((prev) => [entry, ...prev]);
       setActivePresetId(entry.id);
+      const count = Object.keys(samples).length;
+      showNotice(
+        count > 0
+          ? `Saved "${name}" with ${count} embedded ${count === 1 ? 'sample' : 'samples'}.`
+          : `Saved "${name}" to Library.`,
+        'ok'
+      );
     },
-    [genreId, kitId, bpm, swing, bars, pattern]
+    [genreId, kitId, bpm, swing, bars, pattern, showNotice]
   );
 
   const handleLoadPreset = useCallback(
-    (preset) => {
+    async (preset) => {
       setGenreId(preset.genreId);
       setKitId(preset.kitId);
       setBpm(preset.bpm);
@@ -492,11 +592,27 @@ export default function App() {
       setPattern(clonePattern(preset.pattern));
       setActivePresetId(preset.id);
       setView('sequencer');
+      try {
+        const restoredNames = await drumEngine.restoreCustomSamples(preset.samples || {});
+        setCustomSamples(restoredNames);
+        const count = Object.keys(restoredNames).length;
+        if (count > 0) {
+          showNotice(
+            `Loaded "${preset.name}" with ${count} ${count === 1 ? 'sample' : 'samples'}.`,
+            'ok'
+          );
+        }
+      } catch (err) {
+        showNotice(
+          `Loaded "${preset.name}", but could not decode an embedded sample: ${err?.message || 'Unknown error'}`,
+          'error'
+        );
+      }
       if (!isPlaying) {
         startPlayback();
       }
     },
-    [isPlaying, startPlayback]
+    [isPlaying, startPlayback, showNotice]
   );
 
   const handleDuplicatePreset = useCallback((preset) => {
@@ -506,6 +622,7 @@ export default function App() {
       name: `${preset.name} Copy`,
       createdAt: new Date().toISOString().slice(0, 10),
       pattern: clonePattern(preset.pattern),
+      samples: preset.samples ? { ...preset.samples } : {},
     };
     setSavedGrooves((prev) => [copy, ...prev]);
   }, []);
@@ -517,6 +634,149 @@ export default function App() {
     },
     [activePresetId]
   );
+
+  const handleExportItemJson = useCallback(
+    (preset) => {
+      try {
+        exportLibraryItemJson(preset);
+        const sampleCount = countEmbeddedSamples(preset);
+        showNotice(
+          `Exported "${preset.name}" (${sampleCount} ${sampleCount === 1 ? 'sample' : 'samples'}).`,
+          'ok'
+        );
+      } catch (err) {
+        showNotice(`Could not export "${preset.name}": ${err?.message || 'Export error'}`, 'error');
+      }
+    },
+    [showNotice]
+  );
+
+  const handleExportLibraryJson = useCallback(() => {
+    try {
+      exportFullLibraryJson(savedGrooves);
+      const totalSamples = savedGrooves.reduce(
+        (sum, item) => sum + countEmbeddedSamples(item),
+        0
+      );
+      showNotice(
+        `Exported ${savedGrooves.length} library ${savedGrooves.length === 1 ? 'item' : 'items'} with ${totalSamples} embedded ${totalSamples === 1 ? 'sample' : 'samples'}.`,
+        'ok'
+      );
+    } catch (err) {
+      showNotice(`Could not export library: ${err?.message || 'Export error'}`, 'error');
+    }
+  }, [savedGrooves, showNotice]);
+
+  const handleImportJson = useCallback(
+    async (file, expectedMode) => {
+      try {
+        const text = await file.text();
+        const result = parseLibraryImportJson(text, expectedMode);
+        setSavedGrooves((prev) => [...result.items, ...prev]);
+        const totalSamples = result.items.reduce(
+          (sum, item) => sum + countEmbeddedSamples(item),
+          0
+        );
+        if (result.items.length === 1) {
+          showNotice(
+            `Imported "${result.items[0].name}" (${totalSamples} ${totalSamples === 1 ? 'sample' : 'samples'}).`,
+            'ok'
+          );
+        } else {
+          showNotice(
+            `Imported ${result.items.length} grooves (${totalSamples} embedded ${totalSamples === 1 ? 'sample' : 'samples'}) into Library.`,
+            'ok'
+          );
+        }
+      } catch (err) {
+        showNotice(err?.message || 'Could not import JSON file.', 'error');
+      }
+    },
+    [showNotice]
+  );
+
+  const handleLoadHistoryEntry = useCallback((entry) => {
+    setGenreId(entry.genreId);
+    setKitId(entry.kitId);
+    setBpm(entry.bpm);
+    setSwing(entry.swing);
+    setBars(entry.bars);
+    if (typeof entry.density === 'number') setDensity(entry.density);
+    setActivePage(0);
+    setPattern(clonePattern(entry.pattern));
+    setActivePresetId(null);
+    setActiveHistoryId(entry.id);
+    setView('sequencer');
+  }, []);
+
+  const handleBookmarkHistoryEntry = useCallback(
+    (entry) => {
+      const genre = getGenreById(entry.genreId);
+      const saved = {
+        id: `user-${Date.now()}`,
+        name: `${genre.name} ${entry.bpm} BPM`,
+        genreId: entry.genreId,
+        kitId: entry.kitId,
+        bpm: entry.bpm,
+        swing: entry.swing,
+        bars: entry.bars,
+        createdAt: new Date().toISOString().slice(0, 10),
+        pattern: clonePattern(entry.pattern),
+      };
+      setSavedGrooves((prev) => [saved, ...prev]);
+      setActivePresetId(saved.id);
+      showNotice(`Saved "${saved.name}" to Library.`, 'ok');
+    },
+    [showNotice]
+  );
+
+  const handleDeleteHistoryEntry = useCallback(
+    (id) => {
+      setHistory((prev) => prev.filter((item) => item.id !== id));
+      if (activeHistoryId === id) setActiveHistoryId(null);
+    },
+    [activeHistoryId]
+  );
+
+  const handleClearHistory = useCallback(() => {
+    setHistory([]);
+    setActiveHistoryId(null);
+  }, []);
+
+  const handleSnapshotCurrent = useCallback(() => {
+    recordHistory({
+      source: 'Manual snapshot',
+      genreId,
+      kitId,
+      bpm,
+      swing,
+      bars,
+      density,
+      pattern,
+    });
+    showNotice('Current beat saved to History.', 'ok');
+  }, [recordHistory, genreId, kitId, bpm, swing, bars, density, pattern, showNotice]);
+
+  // History array is newest-first: stepping back moves toward higher index (older)
+  const activeHistoryIdx = activeHistoryId
+    ? history.findIndex((item) => item.id === activeHistoryId)
+    : -1;
+  const canStepBack =
+    history.length > 0 &&
+    (activeHistoryIdx === -1 ? true : activeHistoryIdx < history.length - 1);
+  const canStepForward = activeHistoryIdx > 0;
+
+  const handleStepHistoryBack = useCallback(() => {
+    if (history.length === 0) return;
+    const targetIdx =
+      activeHistoryIdx === -1 ? 0 : Math.min(history.length - 1, activeHistoryIdx + 1);
+    handleLoadHistoryEntry(history[targetIdx]);
+  }, [history, activeHistoryIdx, handleLoadHistoryEntry]);
+
+  const handleStepHistoryForward = useCallback(() => {
+    if (activeHistoryIdx <= 0) return;
+    handleLoadHistoryEntry(history[activeHistoryIdx - 1]);
+  }, [history, activeHistoryIdx, handleLoadHistoryEntry]);
 
   // Global keyboard shortcuts (Space: Play/Pause, G: Generate, 1-8: Audition pads)
   useEffect(() => {
@@ -662,6 +922,12 @@ export default function App() {
             onLoadSample={handleLoadSample}
             onClearSample={handleClearSample}
             onSaveGroove={handleSaveGroove}
+            historyCount={history.length}
+            canStepBack={canStepBack}
+            canStepForward={canStepForward}
+            onStepHistoryBack={handleStepHistoryBack}
+            onStepHistoryForward={handleStepHistoryForward}
+            onOpenHistory={() => setIsHistoryOpen(true)}
           />
         )}
 
@@ -683,11 +949,16 @@ export default function App() {
         {view === 'library' && (
           <LibraryView
             presets={allPresets}
+            savedCount={savedGrooves.length}
             activePresetId={activePresetId}
             onLoadPreset={handleLoadPreset}
             onDuplicatePreset={handleDuplicatePreset}
             onDeletePreset={handleDeletePreset}
             onSaveCurrent={handleSaveGroove}
+            onExportItem={handleExportItemJson}
+            onExportLibrary={handleExportLibraryJson}
+            onImportItem={(file) => handleImportJson(file, 'item')}
+            onImportLibrary={(file) => handleImportJson(file, 'library')}
           />
         )}
       </main>
@@ -715,6 +986,21 @@ export default function App() {
         onSelectFolderSample={handleLoadSampleFromUrl}
         onUploadFile={handleLoadSample}
         onClearSample={handleClearSample}
+      />
+
+      <HistoryDrawer
+        isOpen={isHistoryOpen}
+        history={history}
+        activeHistoryId={activeHistoryId}
+        onClose={() => setIsHistoryOpen(false)}
+        onLoadEntry={(entry) => {
+          handleLoadHistoryEntry(entry);
+          setIsHistoryOpen(false);
+        }}
+        onBookmarkEntry={handleBookmarkHistoryEntry}
+        onDeleteEntry={handleDeleteHistoryEntry}
+        onClearHistory={handleClearHistory}
+        onSnapshotCurrent={handleSnapshotCurrent}
       />
     </div>
   );

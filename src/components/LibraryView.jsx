@@ -1,15 +1,21 @@
 import { useMemo, useState } from 'react';
-import { Copy, Play, Trash2 } from 'lucide-react';
+import { Copy, Download, Play, Trash2, Upload } from 'lucide-react';
 import { GENRES, getGenreById } from '../data/genres.js';
 import { SOUND_KITS } from '../data/channels.js';
+import { countEmbeddedSamples } from '../audio/libraryJson.js';
 
 export default function LibraryView({
   presets,
+  savedCount,
   activePresetId,
   onLoadPreset,
   onDuplicatePreset,
   onDeletePreset,
   onSaveCurrent,
+  onExportItem,
+  onExportLibrary,
+  onImportItem,
+  onImportLibrary,
 }) {
   const [genreFilter, setGenreFilter] = useState('all');
   const [query, setQuery] = useState('');
@@ -44,22 +50,63 @@ export default function LibraryView({
           </p>
         </div>
 
-        <form onSubmit={handleSave} className="flex items-center gap-2">
-          <input
-            type="text"
-            value={saveName}
-            onChange={(e) => setSaveName(e.target.value)}
-            placeholder="Name current groove"
-            className="w-52 rounded-md border border-line bg-well px-3 py-2 text-sm text-ink placeholder:text-ink-subtle focus:border-amber-accent focus:outline-none"
-          />
+        <div className="flex flex-wrap items-center gap-2">
+          <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-line bg-panel px-3 py-2 text-xs font-medium text-ink transition-colors hover:border-line-strong whitespace-nowrap shrink-0">
+            <Upload className="h-3.5 w-3.5 text-ink-muted" />
+            Import Item
+            <input
+              type="file"
+              accept=".json,application/json"
+              className="sr-only"
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                if (file) onImportItem(file);
+                e.target.value = '';
+              }}
+            />
+          </label>
+          <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-line bg-panel px-3 py-2 text-xs font-medium text-ink transition-colors hover:border-line-strong whitespace-nowrap shrink-0">
+            <Upload className="h-3.5 w-3.5 text-ink-muted" />
+            Import Library
+            <input
+              type="file"
+              accept=".json,application/json"
+              className="sr-only"
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                if (file) onImportLibrary(file);
+                e.target.value = '';
+              }}
+            />
+          </label>
           <button
-            type="submit"
-            disabled={!saveName.trim()}
-            className="rounded-md bg-amber-accent px-4 py-2 text-sm font-semibold text-canvas transition-colors hover:bg-amber-bright disabled:opacity-40 whitespace-nowrap shrink-0 cursor-pointer"
+            type="button"
+            disabled={savedCount === 0}
+            onClick={onExportLibrary}
+            title="Export all saved grooves and embedded samples as JSON"
+            className="inline-flex items-center gap-1.5 rounded-md border border-line bg-panel px-3 py-2 text-xs font-medium text-ink transition-colors hover:border-amber-accent hover:text-amber-bright disabled:opacity-40 whitespace-nowrap shrink-0 cursor-pointer"
           >
-            Save Groove
+            <Download className="h-3.5 w-3.5" />
+            Export Library
           </button>
-        </form>
+
+          <form onSubmit={handleSave} className="flex items-center gap-2">
+            <input
+              type="text"
+              value={saveName}
+              onChange={(e) => setSaveName(e.target.value)}
+              placeholder="Name current groove"
+              className="w-48 rounded-md border border-line bg-well px-3 py-2 text-xs text-ink placeholder:text-ink-subtle focus:border-amber-accent focus:outline-none"
+            />
+            <button
+              type="submit"
+              disabled={!saveName.trim()}
+              className="rounded-md bg-amber-accent px-4 py-2 text-xs font-semibold text-canvas transition-colors hover:bg-amber-bright disabled:opacity-40 whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              Save Groove
+            </button>
+          </form>
+        </div>
       </div>
 
       {/* Filters */}
@@ -127,6 +174,7 @@ export default function LibraryView({
             const kickSteps = (preset.pattern.kick || []).slice(0, 16);
             const snareSteps = (preset.pattern.snare || []).slice(0, 16);
             const hatSteps = (preset.pattern.chh || []).slice(0, 16);
+            const sampleCount = countEmbeddedSamples(preset);
 
             return (
               <article
@@ -146,6 +194,14 @@ export default function LibraryView({
                       <span>{preset.bars} {preset.bars === 1 ? 'Bar' : 'Bars'}</span>
                       <span aria-hidden="true">·</span>
                       <span>{kit ? kit.name : preset.kitId}</span>
+                      {sampleCount > 0 && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span className="text-amber-bright">
+                            {sampleCount} {sampleCount === 1 ? 'sample' : 'samples'}
+                          </span>
+                        </>
+                      )}
                     </div>
                   </div>
                   {preset.isStarter ? (
@@ -190,6 +246,15 @@ export default function LibraryView({
                   </button>
 
                   <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => onExportItem(preset)}
+                      title="Export groove JSON (with samples)"
+                      aria-label={`Export ${preset.name} as JSON`}
+                      className="rounded-md p-2 text-ink-muted transition-colors hover:bg-panel hover:text-amber-bright cursor-pointer"
+                    >
+                      <Download className="h-3.5 w-3.5" />
+                    </button>
                     <button
                       type="button"
                       onClick={() => onDuplicatePreset(preset)}

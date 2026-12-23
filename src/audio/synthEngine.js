@@ -1,4 +1,8 @@
 import { SOUND_KITS } from '../data/channels.js';
+import {
+  arrayBufferToBase64,
+  base64ToArrayBuffer,
+} from './libraryJson.js';
 
 const noiseBufferCache = new WeakMap();
 const activeOpenHats = new WeakMap();
@@ -517,7 +521,7 @@ class LiveDrumEngine {
   async fetchAndDecodeUrl(url) {
     const ctx = this.unlock();
     const cached = this.urlBufferCache.get(url);
-    if (cached) return { ctx, buffer: cached };
+    if (cached) return { ctx, ...cached };
 
     const res = await fetch(url);
     if (!res.ok) {
@@ -527,9 +531,12 @@ class LiveDrumEngine {
     if (!arrayBuffer || arrayBuffer.byteLength === 0) {
       throw new Error('The selected audio file appears to be empty.');
     }
+    const rawBytes = arrayBuffer.slice(0);
+    const mimeType = res.headers.get('content-type') || 'audio/wav';
     const decoded = await decodeAudioBufferSafe(ctx, arrayBuffer);
-    this.urlBufferCache.set(url, decoded);
-    return { ctx, buffer: decoded };
+    const entry = { buffer: decoded, rawBytes, mimeType };
+    this.urlBufferCache.set(url, entry);
+    return { ctx, ...entry };
   }
 
   async previewSampleUrl(url) {
@@ -544,10 +551,12 @@ class LiveDrumEngine {
   }
 
   async loadCustomSampleFromUrl(channelId, url, name) {
-    const { buffer } = await this.fetchAndDecodeUrl(url);
+    const { buffer, rawBytes, mimeType } = await this.fetchAndDecodeUrl(url);
     this.customBuffers.set(channelId, {
       buffer,
       name,
+      mimeType,
+      rawBytes,
     });
     return { name, duration: buffer.duration };
   }
@@ -558,12 +567,52 @@ class LiveDrumEngine {
     if (!arrayBuffer || arrayBuffer.byteLength === 0) {
       throw new Error('The selected file appears to be empty.');
     }
+    const rawBytes = arrayBuffer.slice(0);
+    const mimeType = file.type || 'audio/wav';
     const decoded = await decodeAudioBufferSafe(ctx, arrayBuffer);
     this.customBuffers.set(channelId, {
       buffer: decoded,
       name: file.name,
+      mimeType,
+      rawBytes,
     });
     return { name: file.name, duration: decoded.duration };
+  }
+
+  serializeCustomSamples() {
+    const out = {};
+    for (const [channelId, entry] of this.customBuffers.entries()) {
+      if (entry.rawBytes && entry.rawBytes.byteLength > 0) {
+        out[channelId] = {
+          name: entry.name,
+          mimeType: entry.mimeType || 'audio/wav',
+          dataBase64: arrayBufferToBase64(entry.rawBytes),
+        };
+      }
+    }
+    return out;
+  }
+
+  async restoreCustomSamples(samplesMap = {}) {
+    this.customBuffers.clear();
+    const names = {};
+    const entries = Object.entries(samplesMap || {});
+    if (entries.length === 0) return names;
+
+    const ctx = this.ensureContext();
+    for (const [channelId, sample] of entries) {
+      if (!sample || !sample.dataBase64) continue;
+      const rawBytes = base64ToArrayBuffer(sample.dataBase64);
+      const decoded = await decodeAudioBufferSafe(ctx, rawBytes);
+      this.customBuffers.set(channelId, {
+        buffer: decoded,
+        name: sample.name || `${channelId}.wav`,
+        mimeType: sample.mimeType || 'audio/wav',
+        rawBytes,
+      });
+      names[channelId] = sample.name || `${channelId}.wav`;
+    }
+    return names;
   }
 
   clearCustomSample(channelId) {

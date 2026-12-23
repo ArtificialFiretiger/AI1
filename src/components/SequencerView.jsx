@@ -1,7 +1,10 @@
 import { useRef, useState } from 'react';
 import {
+  ChevronLeft,
+  ChevronRight,
   Dices,
   Eraser,
+  History,
   Lock,
   Minus,
   Pause,
@@ -61,6 +64,12 @@ export default function SequencerView({
   onLoadSample,
   onClearSample,
   onSaveGroove,
+  historyCount,
+  canStepBack,
+  canStepForward,
+  onStepHistoryBack,
+  onStepHistoryForward,
+  onOpenHistory,
 }) {
   const [quickSaveName, setQuickSaveName] = useState('');
   const [savedNotice, setSavedNotice] = useState(false);
@@ -265,7 +274,44 @@ export default function SequencerView({
             />
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {/* Quick History Prev / Next + Drawer */}
+            <div className="flex items-center rounded-md border border-line bg-well h-10">
+              <button
+                type="button"
+                disabled={!canStepBack}
+                onClick={onStepHistoryBack}
+                title="Previous generation"
+                aria-label="Previous generation"
+                className="inline-flex h-full w-8 items-center justify-center text-ink-muted transition-colors hover:text-ink disabled:opacity-30 cursor-pointer"
+              >
+                <ChevronLeft className="h-4 w-4" />
+              </button>
+              <button
+                type="button"
+                onClick={onOpenHistory}
+                className="inline-flex h-full items-center gap-1.5 border-x border-line px-2.5 text-xs font-medium text-ink transition-colors hover:text-amber-bright whitespace-nowrap shrink-0 cursor-pointer tabular-nums"
+              >
+                <History className="h-3.5 w-3.5 text-ink-muted" />
+                History
+                {historyCount > 0 && (
+                  <span className="font-mono text-[11px] text-ink-subtle">
+                    {historyCount}
+                  </span>
+                )}
+              </button>
+              <button
+                type="button"
+                disabled={!canStepForward}
+                onClick={onStepHistoryForward}
+                title="Next generation"
+                aria-label="Next generation"
+                className="inline-flex h-full w-8 items-center justify-center text-ink-muted transition-colors hover:text-ink disabled:opacity-30 cursor-pointer"
+              >
+                <ChevronRight className="h-4 w-4" />
+              </button>
+            </div>
+
             <button
               type="button"
               onClick={onAddFill}
