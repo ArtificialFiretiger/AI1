@@ -613,238 +613,240 @@ export default function SequencerView({
                 </div>
               );
             })}
+            {/* Divider + Aligned Velocity / Pitch & Roll Lane */}
+            <div className="mt-3 border-t border-line pt-3">
+              <div className="grid grid-cols-[276px_1fr] items-start gap-3 rounded-lg border border-transparent px-2 py-1">
+                {/* Left Control Column aligned with Drum Channel Headers */}
+                <div className="flex flex-col gap-2.5 pr-1">
+                  <div>
+                    <div className="flex items-baseline justify-between gap-2">
+                      <h2 className="text-sm font-semibold text-ink truncate">
+                        {laneMode === 'pitch' ? 'Step Pitch' : 'Velocity & Rolls'}
+                      </h2>
+                      <span className="font-mono text-[11px] text-ink-subtle tabular-nums shrink-0">
+                        Bar {bars === 2 ? activePage + 1 : 1}
+                      </span>
+                    </div>
+                    <p className="mt-0.5 truncate text-[11px] text-amber-bright/90">
+                      {selectedChannel.name}
+                    </p>
+                  </div>
+
+                  <div className="flex items-center gap-1 rounded-md border border-line bg-well p-0.5">
+                    <button
+                      type="button"
+                      onClick={() => setLaneMode('velocity')}
+                      className={`flex-1 rounded px-2.5 py-1 text-[11px] font-medium transition-colors cursor-pointer ${
+                        laneMode === 'velocity'
+                          ? 'bg-panel text-ink shadow-xs'
+                          : 'text-ink-muted hover:text-ink'
+                      }`}
+                    >
+                      Velocity
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setLaneMode('pitch')}
+                      className={`flex-1 rounded px-2.5 py-1 text-[11px] font-medium transition-colors cursor-pointer ${
+                        laneMode === 'pitch'
+                          ? 'bg-panel text-amber-bright shadow-xs'
+                          : 'text-ink-muted hover:text-ink'
+                      }`}
+                    >
+                      Pitch
+                    </button>
+                  </div>
+
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] leading-snug text-ink-subtle">
+                      {laneMode === 'pitch'
+                        ? 'Drag -12 to +12 st · Click chip to zero'
+                        : 'Drag bars · Click chip for rolls'}
+                    </span>
+                    {laneMode === 'pitch' && hasAnyPitchedStep && onResetChannelPitch && (
+                      <button
+                        type="button"
+                        onClick={() => onResetChannelPitch(selectedChannel.id)}
+                        className="text-[11px] font-medium text-amber-accent transition-colors hover:text-amber-bright whitespace-nowrap shrink-0 cursor-pointer"
+                      >
+                        Reset
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {/* Right 16-Column Sliders aligned pixel-for-pixel with Step Pads */}
+                {laneMode === 'velocity' ? (
+                  <div
+                    className="grid grid-cols-16 gap-1.5"
+                    onPointerUp={() => {
+                      draggingVelocityRef.current = false;
+                    }}
+                    onPointerLeave={() => {
+                      draggingVelocityRef.current = false;
+                    }}
+                  >
+                    {selectedSteps.map((cell, i) => {
+                      const globalIdx = pageOffset + i;
+                      const heightPct = cell?.active
+                        ? Math.max(12, Math.round((cell.velocity / 127) * 100))
+                        : 0;
+                      const isCurrent = isPlaying && currentStep === globalIdx;
+                      return (
+                        <div
+                          key={i}
+                          className={`flex flex-col items-center gap-1.5 ${
+                            i > 0 && i % 4 === 0 ? 'ml-1' : ''
+                          }`}
+                        >
+                          <div
+                            role="slider"
+                            tabIndex={0}
+                            aria-label={`${selectedChannel.name} step ${globalIdx + 1} velocity`}
+                            aria-valuemin={0}
+                            aria-valuemax={127}
+                            aria-valuenow={cell?.active ? cell.velocity : 0}
+                            onPointerDown={(e) => {
+                              draggingVelocityRef.current = true;
+                              handleVelocityPointer(i, e);
+                            }}
+                            onPointerMove={(e) => {
+                              if (draggingVelocityRef.current) {
+                                handleVelocityPointer(i, e);
+                              }
+                            }}
+                            className={`relative flex h-24 w-full cursor-ns-resize items-end overflow-hidden rounded border bg-well touch-none select-none ${
+                              isCurrent ? 'border-amber-bright/80' : 'border-line'
+                            }`}
+                          >
+                            {cell?.active && (
+                              <div
+                                className="w-full bg-amber-accent/85 transition-[height] duration-75"
+                                style={{ height: `${heightPct}%` }}
+                              />
+                            )}
+                          </div>
+                          <button
+                            type="button"
+                            disabled={!cell?.active}
+                            onClick={() => onCycleStepRoll(selectedChannel.id, globalIdx)}
+                            title="Cycle roll subdivision"
+                            className={`w-full rounded border py-0.5 font-mono text-[10px] tabular-nums transition-colors cursor-pointer disabled:opacity-25 ${
+                              cell?.active && cell.roll > 1
+                                ? 'border-amber-accent/60 bg-amber-accent/20 text-amber-bright'
+                                : 'border-line bg-well text-ink-subtle hover:text-ink'
+                            }`}
+                          >
+                            {cell?.active ? `${cell.roll}×` : '–'}
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <div
+                    className="grid grid-cols-16 gap-1.5"
+                    onPointerUp={() => {
+                      draggingPitchRef.current = false;
+                    }}
+                    onPointerLeave={() => {
+                      draggingPitchRef.current = false;
+                    }}
+                  >
+                    {selectedSteps.map((cell, i) => {
+                      const globalIdx = pageOffset + i;
+                      const stepPitch = Math.max(-12, Math.min(12, Math.round(cell?.pitch || 0)));
+                      const isCurrent = isPlaying && currentStep === globalIdx;
+                      const absPct = (Math.abs(stepPitch) / 12) * 50;
+
+                      return (
+                        <div
+                          key={i}
+                          className={`flex flex-col items-center gap-1.5 ${
+                            i > 0 && i % 4 === 0 ? 'ml-1' : ''
+                          }`}
+                        >
+                          <div
+                            role="slider"
+                            tabIndex={0}
+                            aria-label={`${selectedChannel.name} step ${globalIdx + 1} pitch semitones`}
+                            aria-valuemin={-12}
+                            aria-valuemax={12}
+                            aria-valuenow={stepPitch}
+                            onPointerDown={(e) => {
+                              draggingPitchRef.current = true;
+                              handlePitchPointer(i, e);
+                            }}
+                            onPointerMove={(e) => {
+                              if (draggingPitchRef.current) {
+                                handlePitchPointer(i, e);
+                              }
+                            }}
+                            onDoubleClick={() => {
+                              if (cell?.active && onSetStepPitch) {
+                                onSetStepPitch(selectedChannel.id, globalIdx, 0);
+                              }
+                            }}
+                            className={`relative h-24 w-full cursor-ns-resize overflow-hidden rounded border bg-well touch-none select-none ${
+                              isCurrent ? 'border-amber-bright/80' : 'border-line'
+                            }`}
+                          >
+                            {/* Center 0 semitone line */}
+                            <div className="pointer-events-none absolute inset-x-0 top-1/2 h-px -translate-y-1/2 bg-line-strong" />
+
+                            {cell?.active && stepPitch !== 0 && (
+                              <div
+                                className="absolute inset-x-0 bg-amber-accent/85 transition-[height,top,bottom] duration-75"
+                                style={
+                                  stepPitch > 0
+                                    ? { bottom: '50%', height: `${absPct}%` }
+                                    : { top: '50%', height: `${absPct}%` }
+                                }
+                              />
+                            )}
+
+                            {cell?.active && stepPitch === 0 && (
+                              <div className="pointer-events-none absolute inset-x-1 top-1/2 h-[3px] -translate-y-1/2 rounded-full bg-amber-bright/60" />
+                            )}
+                          </div>
+
+                          <button
+                            type="button"
+                            disabled={!cell?.active}
+                            onClick={() => {
+                              if (onSetStepPitch) {
+                                onSetStepPitch(selectedChannel.id, globalIdx, 0);
+                              }
+                            }}
+                            title="Reset step pitch to 0 st"
+                            className={`w-full rounded border py-0.5 font-mono text-[10px] tabular-nums transition-colors cursor-pointer disabled:opacity-25 ${
+                              cell?.active && stepPitch !== 0
+                                ? 'border-amber-accent/60 bg-amber-accent/20 text-amber-bright'
+                                : 'border-line bg-well text-ink-subtle hover:text-ink'
+                            }`}
+                          >
+                            {cell?.active
+                              ? stepPitch > 0
+                                ? `+${stepPitch}`
+                                : `${stepPitch}`
+                              : '–'}
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            </div>
           </div>
         </div>
       </section>
 
-      {/* Bottom Split: Velocity / Roll Editor + Master Bus & Save */}
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[1fr_320px]">
-        {/* Velocity, Pitch & Roll Lane */}
-        <section className="rounded-xl border border-line bg-rack p-4">
-          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-            <div className="flex flex-wrap items-center gap-3">
-              <div className="flex items-baseline gap-2">
-                <h2 className="text-sm font-semibold text-ink">
-                  {laneMode === 'pitch' ? 'Step Pitch' : 'Velocity & Rolls'} —{' '}
-                  {selectedChannel.name}
-                </h2>
-                <span className="font-mono text-[11px] text-ink-subtle tabular-nums">
-                  Bar {bars === 2 ? activePage + 1 : 1}
-                </span>
-              </div>
-
-              <div className="flex items-center gap-0.5 rounded-md border border-line bg-well p-0.5">
-                <button
-                  type="button"
-                  onClick={() => setLaneMode('velocity')}
-                  className={`rounded px-2.5 py-1 text-[11px] font-medium transition-colors cursor-pointer ${
-                    laneMode === 'velocity'
-                      ? 'bg-panel text-ink shadow-xs'
-                      : 'text-ink-muted hover:text-ink'
-                  }`}
-                >
-                  Velocity
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setLaneMode('pitch')}
-                  className={`rounded px-2.5 py-1 text-[11px] font-medium transition-colors cursor-pointer ${
-                    laneMode === 'pitch'
-                      ? 'bg-panel text-amber-bright shadow-xs'
-                      : 'text-ink-muted hover:text-ink'
-                  }`}
-                >
-                  Pitch
-                </button>
-              </div>
-            </div>
-
-            <div className="flex items-center gap-3">
-              {laneMode === 'pitch' && hasAnyPitchedStep && onResetChannelPitch && (
-                <button
-                  type="button"
-                  onClick={() => onResetChannelPitch(selectedChannel.id)}
-                  className="text-[11px] font-medium text-amber-accent transition-colors hover:text-amber-bright cursor-pointer"
-                >
-                  Reset Pitch
-                </button>
-              )}
-              <span className="text-xs text-ink-subtle">
-                {laneMode === 'pitch'
-                  ? 'Drag up/down (-12 to +12 st) · Click chip to zero'
-                  : 'Drag bars to shape dynamics · Click roll buttons to repeat'}
-              </span>
-            </div>
-          </div>
-
-          <div className="overflow-x-auto">
-            {laneMode === 'velocity' ? (
-              <div
-                className="grid min-w-[640px] grid-cols-16 gap-1.5"
-                onPointerUp={() => {
-                  draggingVelocityRef.current = false;
-                }}
-                onPointerLeave={() => {
-                  draggingVelocityRef.current = false;
-                }}
-              >
-                {selectedSteps.map((cell, i) => {
-                  const globalIdx = pageOffset + i;
-                  const heightPct = cell?.active
-                    ? Math.max(12, Math.round((cell.velocity / 127) * 100))
-                    : 0;
-                  const isCurrent = isPlaying && currentStep === globalIdx;
-                  return (
-                    <div
-                      key={i}
-                      className={`flex flex-col items-center gap-1.5 ${
-                        i > 0 && i % 4 === 0 ? 'ml-1' : ''
-                      }`}
-                    >
-                      <div
-                        role="slider"
-                        tabIndex={0}
-                        aria-label={`${selectedChannel.name} step ${globalIdx + 1} velocity`}
-                        aria-valuemin={0}
-                        aria-valuemax={127}
-                        aria-valuenow={cell?.active ? cell.velocity : 0}
-                        onPointerDown={(e) => {
-                          draggingVelocityRef.current = true;
-                          handleVelocityPointer(i, e);
-                        }}
-                        onPointerMove={(e) => {
-                          if (draggingVelocityRef.current) {
-                            handleVelocityPointer(i, e);
-                          }
-                        }}
-                        className={`relative flex h-20 w-full cursor-ns-resize items-end overflow-hidden rounded border bg-well touch-none select-none ${
-                          isCurrent ? 'border-amber-bright/80' : 'border-line'
-                        }`}
-                      >
-                        {cell?.active && (
-                          <div
-                            className="w-full bg-amber-accent/85 transition-[height] duration-75"
-                            style={{ height: `${heightPct}%` }}
-                          />
-                        )}
-                      </div>
-                      <button
-                        type="button"
-                        disabled={!cell?.active}
-                        onClick={() => onCycleStepRoll(selectedChannel.id, globalIdx)}
-                        title="Cycle roll subdivision"
-                        className={`w-full rounded border py-0.5 font-mono text-[10px] tabular-nums transition-colors cursor-pointer disabled:opacity-25 ${
-                          cell?.active && cell.roll > 1
-                            ? 'border-amber-accent/60 bg-amber-accent/20 text-amber-bright'
-                            : 'border-line bg-well text-ink-subtle hover:text-ink'
-                        }`}
-                      >
-                        {cell?.active ? `${cell.roll}×` : '–'}
-                      </button>
-                    </div>
-                  );
-                })}
-              </div>
-            ) : (
-              <div
-                className="grid min-w-[640px] grid-cols-16 gap-1.5"
-                onPointerUp={() => {
-                  draggingPitchRef.current = false;
-                }}
-                onPointerLeave={() => {
-                  draggingPitchRef.current = false;
-                }}
-              >
-                {selectedSteps.map((cell, i) => {
-                  const globalIdx = pageOffset + i;
-                  const stepPitch = Math.max(-12, Math.min(12, Math.round(cell?.pitch || 0)));
-                  const isCurrent = isPlaying && currentStep === globalIdx;
-                  const absPct = (Math.abs(stepPitch) / 12) * 50;
-
-                  return (
-                    <div
-                      key={i}
-                      className={`flex flex-col items-center gap-1.5 ${
-                        i > 0 && i % 4 === 0 ? 'ml-1' : ''
-                      }`}
-                    >
-                      <div
-                        role="slider"
-                        tabIndex={0}
-                        aria-label={`${selectedChannel.name} step ${globalIdx + 1} pitch semitones`}
-                        aria-valuemin={-12}
-                        aria-valuemax={12}
-                        aria-valuenow={stepPitch}
-                        onPointerDown={(e) => {
-                          draggingPitchRef.current = true;
-                          handlePitchPointer(i, e);
-                        }}
-                        onPointerMove={(e) => {
-                          if (draggingPitchRef.current) {
-                            handlePitchPointer(i, e);
-                          }
-                        }}
-                        onDoubleClick={() => {
-                          if (cell?.active && onSetStepPitch) {
-                            onSetStepPitch(selectedChannel.id, globalIdx, 0);
-                          }
-                        }}
-                        className={`relative h-20 w-full cursor-ns-resize overflow-hidden rounded border bg-well touch-none select-none ${
-                          isCurrent ? 'border-amber-bright/80' : 'border-line'
-                        }`}
-                      >
-                        {/* Center 0 semitone line */}
-                        <div className="pointer-events-none absolute inset-x-0 top-1/2 h-px -translate-y-1/2 bg-line-strong" />
-
-                        {cell?.active && stepPitch !== 0 && (
-                          <div
-                            className="absolute inset-x-0 bg-amber-accent/85 transition-[height,top,bottom] duration-75"
-                            style={
-                              stepPitch > 0
-                                ? { bottom: '50%', height: `${absPct}%` }
-                                : { top: '50%', height: `${absPct}%` }
-                            }
-                          />
-                        )}
-
-                        {cell?.active && stepPitch === 0 && (
-                          <div className="pointer-events-none absolute inset-x-1 top-1/2 h-[3px] -translate-y-1/2 rounded-full bg-amber-bright/60" />
-                        )}
-                      </div>
-
-                      <button
-                        type="button"
-                        disabled={!cell?.active}
-                        onClick={() => {
-                          if (onSetStepPitch) {
-                            onSetStepPitch(selectedChannel.id, globalIdx, 0);
-                          }
-                        }}
-                        title="Reset step pitch to 0 st"
-                        className={`w-full rounded border py-0.5 font-mono text-[10px] tabular-nums transition-colors cursor-pointer disabled:opacity-25 ${
-                          cell?.active && stepPitch !== 0
-                            ? 'border-amber-accent/60 bg-amber-accent/20 text-amber-bright'
-                            : 'border-line bg-well text-ink-subtle hover:text-ink'
-                        }`}
-                      >
-                        {cell?.active
-                          ? stepPitch > 0
-                            ? `+${stepPitch}`
-                            : `${stepPitch}`
-                          : '–'}
-                      </button>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-        </section>
-
-        {/* Master Tone & Quick Save */}
-        <section className="flex flex-col justify-between gap-4 rounded-xl border border-line bg-rack p-4">
-          <div className="space-y-3">
-            <h2 className="text-sm font-semibold text-ink">Master Bus</h2>
+      {/* Master Bus & Quick Save */}
+      <section className="grid grid-cols-1 gap-5 rounded-xl border border-line bg-rack p-4 lg:grid-cols-[1fr_320px] lg:items-end">
+        <div>
+          <h2 className="mb-3 text-sm font-semibold text-ink">Master Bus</h2>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
             <WideParam
               label="Saturation"
               value={`${Math.round(masterParams.drive * 100)}%`}
@@ -882,35 +884,35 @@ export default function SequencerView({
               onChange={(v) => onUpdateMaster({ volume: v })}
             />
           </div>
+        </div>
 
-          <form onSubmit={handleQuickSave} className="border-t border-line pt-3">
-            <label className="mb-1.5 block text-[11px] font-medium text-ink-muted">
-              Save Groove to Library
-            </label>
-            <div className="flex gap-2">
-              <input
-                type="text"
-                value={quickSaveName}
-                onChange={(e) => setQuickSaveName(e.target.value)}
-                placeholder="Groove name"
-                className="min-w-0 flex-1 rounded-md border border-line bg-well px-2.5 py-1.5 text-xs text-ink placeholder:text-ink-subtle focus:border-amber-accent focus:outline-none"
-              />
-              <button
-                type="submit"
-                disabled={!quickSaveName.trim()}
-                className="rounded-md border border-line bg-panel px-3 py-1.5 text-xs font-medium text-ink transition-colors hover:border-amber-accent disabled:opacity-40 whitespace-nowrap shrink-0 cursor-pointer"
-              >
-                Save
-              </button>
-            </div>
-            {savedNotice && (
-              <p className="mt-1.5 text-[11px] text-amber-bright" role="status">
-                Saved to Library.
-              </p>
-            )}
-          </form>
-        </section>
-      </div>
+        <form onSubmit={handleQuickSave} className="border-t border-line pt-3 lg:border-t-0 lg:border-l lg:pt-0 lg:pl-5">
+          <label className="mb-1.5 block text-[11px] font-medium text-ink-muted">
+            Save Groove to Library
+          </label>
+          <div className="flex gap-2">
+            <input
+              type="text"
+              value={quickSaveName}
+              onChange={(e) => setQuickSaveName(e.target.value)}
+              placeholder="Groove name"
+              className="min-w-0 flex-1 rounded-md border border-line bg-well px-2.5 py-1.5 text-xs text-ink placeholder:text-ink-subtle focus:border-amber-accent focus:outline-none"
+            />
+            <button
+              type="submit"
+              disabled={!quickSaveName.trim()}
+              className="rounded-md border border-line bg-panel px-3 py-1.5 text-xs font-medium text-ink transition-colors hover:border-amber-accent disabled:opacity-40 whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              Save
+            </button>
+          </div>
+          {savedNotice && (
+            <p className="mt-1.5 text-[11px] text-amber-bright" role="status">
+              Saved to Library.
+            </p>
+          )}
+        </form>
+      </section>
     </div>
   );
 }
