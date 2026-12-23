@@ -100,6 +100,14 @@ export async function renderWavBlob({
 
       for (let r = 0; r < rollCount; r++) {
         const velFactor = rollCount > 1 ? 0.72 + (r / rollCount) * 0.34 : 1;
+        const stepPitch = Math.max(-12, Math.min(12, Math.round(cell.pitch || 0)));
+        const stepParams =
+          stepPitch !== 0
+            ? {
+                ...chMixer,
+                pitch: Math.max(-24, Math.min(24, (chMixer?.pitch ?? 0) + stepPitch)),
+              }
+            : chMixer;
         triggerDrumVoice({
           ctx: offline,
           destination: bus.input,
@@ -107,7 +115,7 @@ export async function renderWavBlob({
           time: baseTime + r * subStep,
           velocity: Math.round(cell.velocity * velFactor),
           kitId,
-          channelParams: chMixer,
+          channelParams: stepParams,
           customBuffer: customBuffers[ch.id] || null,
           reverbSend: bus.reverbSend,
           delaySend: bus.delaySend,

@@ -134,12 +134,13 @@ function normalizePattern(rawPattern) {
     out[ch.id] = Array.from({ length: 32 }, (_, i) => {
       const cell = src[i];
       if (!cell || typeof cell !== 'object') {
-        return { active: false, velocity: 100, roll: 1 };
+        return { active: false, velocity: 100, roll: 1, pitch: 0 };
       }
       return {
         active: Boolean(cell.active),
         velocity: Math.max(1, Math.min(127, Math.round(Number(cell.velocity) || 100))),
         roll: Math.max(1, Math.min(4, Math.round(Number(cell.roll) || 1))),
+        pitch: Math.max(-12, Math.min(12, Math.round(Number(cell.pitch) || 0))),
       };
     });
   }

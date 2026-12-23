@@ -75,7 +75,12 @@ function clonePattern(pattern) {
   for (const ch of DRUM_CHANNELS) {
     const src = pattern[ch.id] || [];
     out[ch.id] = Array.from({ length: 32 }, (_, i) =>
-      src[i] ? { ...src[i] } : { active: false, velocity: 100, roll: 1 }
+      src[i]
+        ? {
+            ...src[i],
+            pitch: Math.max(-12, Math.min(12, Math.round(Number(src[i].pitch) || 0))),
+          }
+        : { active: false, velocity: 100, roll: 1, pitch: 0 }
     );
   }
   return out;
@@ -274,12 +279,21 @@ export default function App() {
           Math.min(127, Math.round(cell.velocity * rollScale + velJitter))
         );
 
+        const stepPitch = Math.max(-12, Math.min(12, Math.round(cell.pitch || 0)));
+        const stepParams =
+          stepPitch !== 0
+            ? {
+                ...chMix,
+                pitch: Math.max(-24, Math.min(24, (chMix?.pitch ?? 0) + stepPitch)),
+              }
+            : chMix;
+
         drumEngine.trigger({
           channelId: ch.id,
           time: finalTime,
           velocity: finalVel,
           kitId: curKit,
-          channelParams: chMix,
+          channelParams: stepParams,
         });
       }
     }
@@ -477,11 +491,23 @@ export default function App() {
           i === stepIndex ? { ...s, active: !s.active } : s
         );
         if (nextRow[stepIndex].active && !isPlaying) {
+          const stepPitch = Math.max(
+            -12,
+            Math.min(12, Math.round(nextRow[stepIndex].pitch || 0))
+          );
+          const chMix = mixer[channelId];
+          const stepParams =
+            stepPitch !== 0
+              ? {
+                  ...chMix,
+                  pitch: Math.max(-24, Math.min(24, (chMix?.pitch ?? 0) + stepPitch)),
+                }
+              : chMix;
           drumEngine.trigger({
             channelId,
             velocity: nextRow[stepIndex].velocity,
             kitId,
-            channelParams: mixer[channelId],
+            channelParams: stepParams,
           });
         }
         return { ...prev, [channelId]: nextRow };
@@ -496,6 +522,25 @@ export default function App() {
       const nextRow = prev[channelId].map((s, i) =>
         i === stepIndex ? { ...s, active: true, velocity } : s
       );
+      return { ...prev, [channelId]: nextRow };
+    });
+    setActivePresetId(null);
+  }, []);
+
+  const handleSetStepPitch = useCallback((channelId, stepIndex, pitch) => {
+    const clamped = Math.max(-12, Math.min(12, Math.round(Number(pitch) || 0)));
+    setPattern((prev) => {
+      const nextRow = prev[channelId].map((s, i) =>
+        i === stepIndex ? { ...s, active: true, pitch: clamped } : s
+      );
+      return { ...prev, [channelId]: nextRow };
+    });
+    setActivePresetId(null);
+  }, []);
+
+  const handleResetChannelPitch = useCallback((channelId) => {
+    setPattern((prev) => {
+      const nextRow = prev[channelId].map((s) => ({ ...s, pitch: 0 }));
       return { ...prev, [channelId]: nextRow };
     });
     setActivePresetId(null);
@@ -1124,6 +1169,8 @@ export default function App() {
             }
             onToggleStep={handleToggleStep}
             onSetStepVelocity={handleSetStepVelocity}
+            onSetStepPitch={handleSetStepPitch}
+            onResetChannelPitch={handleResetChannelPitch}
             onCycleStepRoll={handleCycleStepRoll}
             onAddFill={handleAddFill}
             onClearPattern={handleClearPattern}
