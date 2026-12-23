@@ -38,3 +38,13 @@ jobs:
           FTP_REMOTE_DIR: /public_html/drummer/
           FTP_LOCAL_DIR: ./dist
         run: node ftp-upload.cjs
+
+      - name: FTP Deploy Samples
+        env:
+          FTP_HOST: ${{ secrets.FTP_SERVER }}
+          FTP_USER: ${{ secrets.FTP_USERNAME }}
+          FTP_PASS: ${{ secrets.FTP_PASSWORD }}
+          FTP_PORT: 21
+          FTP_REMOTE_DIR: /public_html/drummer/samples
+          FTP_LOCAL_DIR: ./samples
+        run: node ftp-upload.cjs
