@@ -446,6 +446,93 @@ function decodeAudioBufferSafe(ctx, arrayBuffer) {
   });
 }
 
+const MAX_SLURP_BYTES = 15 * 1024 * 1024; // 15 MB
+
+function isPrivateOrLocalHostname(hostname) {
+  const host = hostname.toLowerCase().replace(/^\[|\]$/g, '');
+  if (
+    host === 'localhost' ||
+    host.endsWith('.localhost') ||
+    host.endsWith('.local') ||
+    host === '0.0.0.0' ||
+    host === '::1'
+  ) {
+    return true;
+  }
+  const ipv4 = host.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+  if (ipv4) {
+    const [a, b] = [Number(ipv4[1]), Number(ipv4[2])];
+    if (a === 10 || a === 127 || a === 0) return true;
+    if (a === 169 && b === 254) return true;
+    if (a === 172 && b >= 16 && b <= 31) return true;
+    if (a === 192 && b === 168) return true;
+  }
+  return false;
+}
+
+export function validateExternalSampleUrl(rawUrl) {
+  const trimmed = (rawUrl || '').trim();
+  if (!trimmed) {
+    throw new Error('Enter an audio file URL.');
+  }
+  let parsed;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    throw new Error('Enter a valid URL starting with https:// or http://.');
+  }
+  if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+    throw new Error('Only http:// and https:// URLs are supported.');
+  }
+  if (parsed.username || parsed.password) {
+    throw new Error('URLs with embedded credentials are not supported.');
+  }
+  if (isPrivateOrLocalHostname(parsed.hostname)) {
+    throw new Error('Local or private network addresses cannot be fetched.');
+  }
+  return parsed;
+}
+
+function mimeToExtension(mimeType = '') {
+  const lower = mimeType.toLowerCase().split(';')[0].trim();
+  if (lower.includes('mpeg') || lower.includes('mp3')) return '.mp3';
+  if (lower.includes('ogg')) return '.ogg';
+  if (lower.includes('mp4') || lower.includes('m4a') || lower.includes('aac')) return '.m4a';
+  if (lower.includes('flac')) return '.flac';
+  if (lower.includes('aiff') || lower.includes('aif')) return '.aiff';
+  return '.wav';
+}
+
+function sanitizeFileName(raw) {
+  return raw
+    .replace(/[/\\:*?"<>|\x00-\x1f]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 80);
+}
+
+function deriveSampleFileName(parsedUrl, mimeType, overrideName) {
+  const cleanOverride = sanitizeFileName(overrideName || '');
+  if (cleanOverride) {
+    return /\.[a-z0-9]{2,5}$/i.test(cleanOverride)
+      ? cleanOverride
+      : `${cleanOverride}${mimeToExtension(mimeType)}`;
+  }
+  let lastSegment = '';
+  try {
+    const parts = parsedUrl.pathname.split('/').filter(Boolean);
+    lastSegment = decodeURIComponent(parts[parts.length - 1] || '');
+  } catch {
+    lastSegment = '';
+  }
+  const safe = sanitizeFileName(lastSegment);
+  if (safe && /\.[a-z0-9]{2,5}$/i.test(safe)) {
+    return safe;
+  }
+  const base = safe || sanitizeFileName(parsedUrl.hostname) || 'sample';
+  return `${base}${mimeToExtension(mimeType)}`;
+}
+
 class LiveDrumEngine {
   constructor() {
     this.ctx = null;
@@ -454,6 +541,7 @@ class LiveDrumEngine {
     this.unlocked = false;
     this.customBuffers = new Map();
     this.urlBufferCache = new Map();
+    this.uploadedBufferCache = new Map();
     this.channelPeaks = {};
     this.masterParams = { drive: 0.22, tone: 0.05, compression: 0.35, volume: 0.85 };
   }
@@ -576,7 +664,139 @@ class LiveDrumEngine {
       mimeType,
       rawBytes,
     });
-    return { name: file.name, duration: decoded.duration };
+    return {
+      name: file.name,
+      duration: decoded.duration,
+      mimeType,
+      dataBase64: arrayBufferToBase64(rawBytes),
+    };
+  }
+
+  async decodeSampleData(sample) {
+    const ctx = this.unlock();
+    if (sample.id && this.uploadedBufferCache.has(sample.id)) {
+      return { ctx, ...this.uploadedBufferCache.get(sample.id) };
+    }
+    if (!sample.dataBase64) {
+      throw new Error('Sample audio data is unavailable.');
+    }
+    const rawBytes = base64ToArrayBuffer(sample.dataBase64);
+    if (!rawBytes || rawBytes.byteLength === 0) {
+      throw new Error('The selected audio sample appears to be empty.');
+    }
+    const mimeType = sample.mimeType || 'audio/wav';
+    const decoded = await decodeAudioBufferSafe(ctx, rawBytes);
+    const entry = { buffer: decoded, rawBytes, mimeType };
+    if (sample.id) {
+      this.uploadedBufferCache.set(sample.id, entry);
+    }
+    return { ctx, ...entry };
+  }
+
+  async previewSampleData(sample) {
+    const { ctx, buffer } = await this.decodeSampleData(sample);
+    const src = ctx.createBufferSource();
+    src.buffer = buffer;
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.85, ctx.currentTime);
+    src.connect(gain);
+    gain.connect(this.bus ? this.bus.input : ctx.destination);
+    src.start(ctx.currentTime);
+  }
+
+  async loadCustomSampleFromData(channelId, sample) {
+    const { buffer, rawBytes, mimeType } = await this.decodeSampleData(sample);
+    const name = sample.fileName || sample.name || `${channelId}.wav`;
+    this.customBuffers.set(channelId, {
+      buffer,
+      name,
+      mimeType,
+      rawBytes,
+    });
+    return { name, duration: buffer.duration };
+  }
+
+  removeCachedSample(sampleId) {
+    if (sampleId) this.uploadedBufferCache.delete(sampleId);
+  }
+
+  async slurpSampleFromUrl(channelId, rawUrl, overrideName = '') {
+    const parsedUrl = validateExternalSampleUrl(rawUrl);
+    const ctx = this.unlock();
+
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 20000);
+    let res;
+    try {
+      res = await fetch(parsedUrl.href, {
+        method: 'GET',
+        credentials: 'omit',
+        redirect: 'follow',
+        signal: controller.signal,
+      });
+    } catch (err) {
+      if (err?.name === 'AbortError') {
+        throw new Error('Request timed out while downloading the sample.');
+      }
+      throw new Error(
+        'Could not fetch this URL from the browser (the remote site may block cross-origin downloads). Try downloading the file and using Upload Sample.'
+      );
+    } finally {
+      clearTimeout(timeoutId);
+    }
+
+    if (res.url) {
+      validateExternalSampleUrl(res.url);
+    }
+    if (!res.ok) {
+      throw new Error(`Remote server returned HTTP ${res.status}.`);
+    }
+
+    const mimeType = (res.headers.get('content-type') || 'audio/wav').split(';')[0].trim();
+    if (
+      mimeType.startsWith('text/') ||
+      mimeType.includes('json') ||
+      mimeType.includes('xml')
+    ) {
+      throw new Error('That URL returned a webpage or text file instead of audio.');
+    }
+
+    const contentLength = Number(res.headers.get('content-length') || '0');
+    if (contentLength > MAX_SLURP_BYTES) {
+      throw new Error('Sample file exceeds the 15 MB limit.');
+    }
+
+    const arrayBuffer = await res.arrayBuffer();
+    if (!arrayBuffer || arrayBuffer.byteLength === 0) {
+      throw new Error('The downloaded file is empty.');
+    }
+    if (arrayBuffer.byteLength > MAX_SLURP_BYTES) {
+      throw new Error('Sample file exceeds the 15 MB limit.');
+    }
+
+    const rawBytes = arrayBuffer.slice(0);
+    let decoded;
+    try {
+      decoded = await decodeAudioBufferSafe(ctx, arrayBuffer);
+    } catch {
+      throw new Error('The downloaded file could not be decoded as a supported audio sample.');
+    }
+
+    const fileName = deriveSampleFileName(parsedUrl, mimeType, overrideName);
+    this.customBuffers.set(channelId, {
+      buffer: decoded,
+      name: fileName,
+      mimeType: mimeType || 'audio/wav',
+      rawBytes,
+    });
+
+    return {
+      name: fileName,
+      duration: decoded.duration,
+      mimeType: mimeType || 'audio/wav',
+      dataBase64: arrayBufferToBase64(rawBytes),
+      sourceUrl: parsedUrl.href,
+    };
   }
 
   serializeCustomSamples() {

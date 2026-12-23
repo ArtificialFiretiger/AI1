@@ -21,14 +21,18 @@ import ExportModal from './components/ExportModal.jsx';
 import SampleBrowserModal from './components/SampleBrowserModal.jsx';
 import HistoryDrawer from './components/HistoryDrawer.jsx';
 import {
+  DEFAULT_MASTER_PARAMS,
   countEmbeddedSamples,
   exportFullLibraryJson,
   exportLibraryItemJson,
+  normalizeMasterParams,
+  normalizeMixer,
   parseLibraryImportJson,
 } from './audio/libraryJson.js';
 
 const STORAGE_KEY = 'drumsmith_saved_grooves_v1';
 const HISTORY_STORAGE_KEY = 'drumsmith_history_v1';
+const UPLOADED_SAMPLES_KEY = 'drumsmith_uploaded_samples_v1';
 const MAX_HISTORY_ITEMS = 50;
 
 function loadSavedGrooves() {
@@ -48,6 +52,19 @@ function loadHistory() {
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     return Array.isArray(parsed) ? parsed.slice(0, MAX_HISTORY_ITEMS) : [];
+  } catch {
+    return [];
+  }
+}
+
+function loadUploadedSamples() {
+  try {
+    const raw = localStorage.getItem(UPLOADED_SAMPLES_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed)
+      ? parsed.filter((s) => s && s.id && s.fileName && s.dataBase64)
+      : [];
   } catch {
     return [];
   }
@@ -91,6 +108,7 @@ export default function App() {
     volume: 0.85,
   });
   const [customSamples, setCustomSamples] = useState({});
+  const [uploadedSamples, setUploadedSamples] = useState(() => loadUploadedSamples());
   const [savedGrooves, setSavedGrooves] = useState(() => loadSavedGrooves());
   const [activePresetId, setActivePresetId] = useState(initialPreset.id);
   const [history, setHistory] = useState(() => loadHistory());
@@ -128,7 +146,9 @@ export default function App() {
     stateRef.current = { pattern, bpm, swing, humanize, bars, kitId, mixer };
   }, [pattern, bpm, swing, humanize, bars, kitId, mixer]);
 
+  const masterParamsRef = useRef(masterParams);
   useEffect(() => {
+    masterParamsRef.current = masterParams;
     drumEngine.updateMaster(masterParams);
   }, [masterParams]);
 
@@ -148,6 +168,17 @@ export default function App() {
     }
   }, [history]);
 
+  useEffect(() => {
+    try {
+      localStorage.setItem(UPLOADED_SAMPLES_KEY, JSON.stringify(uploadedSamples));
+    } catch {
+      showNotice(
+        'Uploaded sample is ready for this session, but browser storage is full so it may not persist after refresh.',
+        'info'
+      );
+    }
+  }, [uploadedSamples, showNotice]);
+
   const recordHistory = useCallback((snapshot) => {
     const entry = {
       id: `hist-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
@@ -160,6 +191,10 @@ export default function App() {
       bars: snapshot.bars,
       density: snapshot.density,
       pattern: clonePattern(snapshot.pattern),
+      mixer: normalizeMixer(snapshot.mixer ?? stateRef.current.mixer),
+      masterParams: normalizeMasterParams(
+        snapshot.masterParams ?? masterParamsRef.current
+      ),
     };
     setHistory((prev) => [entry, ...prev].slice(0, MAX_HISTORY_ITEMS));
     setActiveHistoryId(entry.id);
@@ -520,12 +555,93 @@ export default function App() {
       const label = ch ? ch.name : channelId;
       try {
         const info = await drumEngine.loadCustomSample(channelId, file);
+        const sampleId = `upload-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+        const uploadedEntry = {
+          id: sampleId,
+          fileName: info.name,
+          name: info.name.replace(/\.[^.]+$/, ''),
+          folder: 'uploaded',
+          folderLabel: 'Uploaded',
+          mimeType: info.mimeType || 'audio/wav',
+          dataBase64: info.dataBase64,
+          uploadedAt: new Date().toISOString(),
+          isUploaded: true,
+        };
+        setUploadedSamples((prev) => [
+          uploadedEntry,
+          ...prev.filter(
+            (item) => item.fileName.toLowerCase() !== info.name.toLowerCase()
+          ),
+        ]);
         setCustomSamples((prev) => ({ ...prev, [channelId]: info.name }));
-        showNotice(`Loaded "${info.name}" on ${label}.`, 'ok');
+        showNotice(`Loaded "${info.name}" on ${label} and added to Choose Sample.`, 'ok');
         handleAudition(channelId);
       } catch (err) {
         const reason = err?.message || 'Unsupported audio format.';
         showNotice(`Could not load "${file.name}" on ${label}: ${reason}`, 'error');
+        throw err;
+      }
+    },
+    [handleAudition, showNotice]
+  );
+
+  const handleLoadUploadedSample = useCallback(
+    async (channelId, sample) => {
+      const ch = DRUM_CHANNELS.find((c) => c.id === channelId);
+      const label = ch ? ch.name : channelId;
+      try {
+        const info = await drumEngine.loadCustomSampleFromData(channelId, sample);
+        setCustomSamples((prev) => ({ ...prev, [channelId]: info.name }));
+        showNotice(`Loaded "${info.name}" from Uploaded on ${label}.`, 'ok');
+        handleAudition(channelId);
+      } catch (err) {
+        const reason = err?.message || 'Unsupported audio format.';
+        showNotice(`Could not load "${sample.fileName}" on ${label}: ${reason}`, 'error');
+        throw err;
+      }
+    },
+    [handleAudition, showNotice]
+  );
+
+  const handleDeleteUploadedSample = useCallback(
+    (sampleId) => {
+      drumEngine.removeCachedSample(sampleId);
+      setUploadedSamples((prev) => prev.filter((item) => item.id !== sampleId));
+    },
+    []
+  );
+
+  const handleSlurpSampleFromUrl = useCallback(
+    async (channelId, rawUrl, customName) => {
+      const ch = DRUM_CHANNELS.find((c) => c.id === channelId);
+      const label = ch ? ch.name : channelId;
+      try {
+        const info = await drumEngine.slurpSampleFromUrl(channelId, rawUrl, customName);
+        const sampleId = `upload-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+        const uploadedEntry = {
+          id: sampleId,
+          fileName: info.name,
+          name: info.name.replace(/\.[^.]+$/, ''),
+          folder: 'uploaded',
+          folderLabel: 'Uploaded',
+          mimeType: info.mimeType || 'audio/wav',
+          dataBase64: info.dataBase64,
+          sourceUrl: info.sourceUrl,
+          uploadedAt: new Date().toISOString(),
+          isUploaded: true,
+        };
+        setUploadedSamples((prev) => [
+          uploadedEntry,
+          ...prev.filter(
+            (item) => item.fileName.toLowerCase() !== info.name.toLowerCase()
+          ),
+        ]);
+        setCustomSamples((prev) => ({ ...prev, [channelId]: info.name }));
+        showNotice(`Grabbed "${info.name}" on ${label} and added to Choose Sample.`, 'ok');
+        handleAudition(channelId);
+      } catch (err) {
+        const reason = err?.message || 'Could not download sample from URL.';
+        showNotice(`Could not load sample URL on ${label}: ${reason}`, 'error');
         throw err;
       }
     },
@@ -598,6 +714,8 @@ export default function App() {
         bars,
         createdAt: new Date().toISOString().slice(0, 10),
         pattern: clonePattern(pattern),
+        mixer: normalizeMixer(mixer),
+        masterParams: normalizeMasterParams(masterParams),
         samples,
       };
       setSavedGrooves((prev) => [entry, ...prev]);
@@ -605,23 +723,41 @@ export default function App() {
       const count = Object.keys(samples).length;
       showNotice(
         count > 0
-          ? `Saved "${name}" with ${count} embedded ${count === 1 ? 'sample' : 'samples'}.`
-          : `Saved "${name}" to Library.`,
+          ? `Saved "${name}" with mixer settings and ${count} embedded ${count === 1 ? 'sample' : 'samples'}.`
+          : `Saved "${name}" with mixer settings to Library.`,
         'ok'
       );
     },
-    [genreId, kitId, bpm, swing, bars, pattern, showNotice]
+    [genreId, kitId, bpm, swing, bars, pattern, mixer, masterParams, showNotice]
   );
 
   const handleLoadPreset = useCallback(
     async (preset) => {
+      const nextPattern = clonePattern(preset.pattern);
+      const nextMixer = preset.mixer ? normalizeMixer(preset.mixer) : createInitialMixer();
+      const nextMaster = preset.masterParams
+        ? normalizeMasterParams(preset.masterParams)
+        : { ...DEFAULT_MASTER_PARAMS };
+
       setGenreId(preset.genreId);
       setKitId(preset.kitId);
       setBpm(preset.bpm);
       setSwing(preset.swing);
       setBars(preset.bars);
       setActivePage(0);
-      setPattern(clonePattern(preset.pattern));
+      setPattern(nextPattern);
+      setMixer(nextMixer);
+      setMasterParams(nextMaster);
+      drumEngine.updateMaster(nextMaster);
+      stateRef.current = {
+        ...stateRef.current,
+        pattern: nextPattern,
+        bpm: preset.bpm,
+        swing: preset.swing,
+        bars: preset.bars,
+        kitId: preset.kitId,
+        mixer: nextMixer,
+      };
       setActivePresetId(preset.id);
       setView('sequencer');
       try {
@@ -654,6 +790,8 @@ export default function App() {
       name: `${preset.name} Copy`,
       createdAt: new Date().toISOString().slice(0, 10),
       pattern: clonePattern(preset.pattern),
+      mixer: normalizeMixer(preset.mixer),
+      masterParams: normalizeMasterParams(preset.masterParams),
       samples: preset.samples ? { ...preset.samples } : {},
     };
     setSavedGrooves((prev) => [copy, ...prev]);
@@ -728,6 +866,7 @@ export default function App() {
   );
 
   const handleLoadHistoryEntry = useCallback((entry) => {
+    const nextPattern = clonePattern(entry.pattern);
     setGenreId(entry.genreId);
     setKitId(entry.kitId);
     setBpm(entry.bpm);
@@ -735,7 +874,17 @@ export default function App() {
     setBars(entry.bars);
     if (typeof entry.density === 'number') setDensity(entry.density);
     setActivePage(0);
-    setPattern(clonePattern(entry.pattern));
+    setPattern(nextPattern);
+    if (entry.mixer) {
+      const nextMixer = normalizeMixer(entry.mixer);
+      setMixer(nextMixer);
+      stateRef.current = { ...stateRef.current, mixer: nextMixer };
+    }
+    if (entry.masterParams) {
+      const nextMaster = normalizeMasterParams(entry.masterParams);
+      setMasterParams(nextMaster);
+      drumEngine.updateMaster(nextMaster);
+    }
     setActivePresetId(null);
     setActiveHistoryId(entry.id);
     setView('sequencer');
@@ -754,10 +903,14 @@ export default function App() {
         bars: entry.bars,
         createdAt: new Date().toISOString().slice(0, 10),
         pattern: clonePattern(entry.pattern),
+        mixer: normalizeMixer(entry.mixer ?? stateRef.current.mixer),
+        masterParams: normalizeMasterParams(
+          entry.masterParams ?? masterParamsRef.current
+        ),
       };
       setSavedGrooves((prev) => [saved, ...prev]);
       setActivePresetId(saved.id);
-      showNotice(`Saved "${saved.name}" to Library.`, 'ok');
+      showNotice(`Saved "${saved.name}" with mixer settings to Library.`, 'ok');
     },
     [showNotice]
   );
@@ -1042,9 +1195,13 @@ export default function App() {
         currentSampleName={
           sampleBrowserChannelId ? customSamples[sampleBrowserChannelId] || '' : ''
         }
+        uploadedSamples={uploadedSamples}
         onClose={() => setSampleBrowserChannelId(null)}
         onSelectFolderSample={handleLoadSampleFromUrl}
+        onSelectUploadedSample={handleLoadUploadedSample}
+        onDeleteUploadedSample={handleDeleteUploadedSample}
         onUploadFile={handleLoadSample}
+        onSlurpUrl={handleSlurpSampleFromUrl}
         onClearSample={handleClearSample}
       />
 

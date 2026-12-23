@@ -3,6 +3,51 @@ import { DRUM_CHANNELS } from '../data/channels.js';
 export const GROOVE_FORMAT = 'drumsmith-groove';
 export const LIBRARY_FORMAT = 'drumsmith-library';
 
+export const DEFAULT_MASTER_PARAMS = {
+  drive: 0.22,
+  tone: 0.05,
+  compression: 0.35,
+  volume: 0.85,
+};
+
+function clampNumber(value, min, max, fallback) {
+  const num = Number(value);
+  if (!Number.isFinite(num)) return fallback;
+  return Math.max(min, Math.min(max, num));
+}
+
+export function normalizeMixer(rawMixer) {
+  const out = {};
+  for (const ch of DRUM_CHANNELS) {
+    const src = rawMixer && typeof rawMixer === 'object' ? rawMixer[ch.id] : null;
+    out[ch.id] = {
+      volume: clampNumber(src?.volume, 0, 1.1, ch.defaultVolume),
+      pan: clampNumber(src?.pan, -1, 1, ch.defaultPan),
+      pitch: Math.round(clampNumber(src?.pitch, -12, 12, ch.defaultPitch)),
+      decay: clampNumber(src?.decay, 0.08, 1, ch.defaultDecay),
+      drive: clampNumber(src?.drive, 0, 1, ch.defaultDrive),
+      muted: Boolean(src?.muted),
+      solo: Boolean(src?.solo),
+    };
+  }
+  return out;
+}
+
+export function normalizeMasterParams(rawMaster) {
+  const src = rawMaster && typeof rawMaster === 'object' ? rawMaster : null;
+  return {
+    drive: clampNumber(src?.drive, 0, 1, DEFAULT_MASTER_PARAMS.drive),
+    tone: clampNumber(src?.tone, -1, 1, DEFAULT_MASTER_PARAMS.tone),
+    compression: clampNumber(
+      src?.compression,
+      0,
+      1,
+      DEFAULT_MASTER_PARAMS.compression
+    ),
+    volume: clampNumber(src?.volume, 0, 1.2, DEFAULT_MASTER_PARAMS.volume),
+  };
+}
+
 function downloadJsonBlob(blob, filename) {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
@@ -102,6 +147,8 @@ function normalizeItem(rawItem, index = 0) {
         ? rawItem.createdAt
         : new Date().toISOString().slice(0, 10),
     pattern: normalizePattern(rawItem.pattern),
+    mixer: normalizeMixer(rawItem.mixer),
+    masterParams: normalizeMasterParams(rawItem.masterParams),
     samples: normalizeSamples(rawItem.samples),
   };
 }
@@ -116,6 +163,8 @@ function stripRuntimeFields(preset) {
     bars: preset.bars,
     createdAt: preset.createdAt,
     pattern: normalizePattern(preset.pattern),
+    mixer: normalizeMixer(preset.mixer),
+    masterParams: normalizeMasterParams(preset.masterParams),
     samples: normalizeSamples(preset.samples),
   };
 }
