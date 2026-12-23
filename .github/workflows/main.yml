@@ -24,6 +24,11 @@ jobs:
       - name: Verify build
         run: |
           ls -la
+      
+      - name: Copy meta
+        run: |
+          cp metadata.json ./dist
+
       - name: FTP Deploy
         env:
           FTP_HOST: ${{ secrets.FTP_SERVER }}
