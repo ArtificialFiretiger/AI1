@@ -1,7 +1,7 @@
 // 30 genre profiles with musically authentic anchor patterns, variation weights,
 // swing defaults, BPM ranges, and hi-hat roll probabilities (0..15 indices per bar).
 
-export const GENRES = [
+const RAW_GENRES = [
   {
     id: 'trap',
     name: 'Trap',
@@ -874,6 +874,10 @@ export const GENRES = [
   },
 ];
 
+export const GENRES = [...RAW_GENRES].sort((a, b) =>
+  a.name.localeCompare(b.name, undefined, { sensitivity: 'base' })
+);
+
 export function getGenreById(id) {
-  return GENRES.find((g) => g.id === id) || GENRES[0];
+  return GENRES.find((g) => g.id === id) || RAW_GENRES[0];
 }
