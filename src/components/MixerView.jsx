@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { RotateCcw, Upload, X } from 'lucide-react';
+import { FolderOpen, RotateCcw, X } from 'lucide-react';
 import { DRUM_CHANNELS } from '../data/channels.js';
 import { drumEngine } from '../audio/synthEngine.js';
 
@@ -11,7 +11,7 @@ export default function MixerView({
   onUpdateMaster,
   onAudition,
   customSamples,
-  onLoadSample,
+  onOpenSampleBrowser,
   onClearSample,
   isPlaying,
 }) {
@@ -79,16 +79,18 @@ export default function MixerView({
                   </span>
                 </button>
 
-                {/* Custom Sample Indicator */}
+                {/* Sample Chooser (Browse Folder or Upload) */}
                 <div className="mb-3 flex h-7 items-center gap-1">
                   {customName ? (
                     <>
-                      <span
-                        title={customName}
-                        className="flex-1 truncate font-mono text-[10px] text-amber-bright"
+                      <button
+                        type="button"
+                        onClick={() => onOpenSampleBrowser(ch.id)}
+                        title={`Change sample (${customName})`}
+                        className="flex-1 min-w-0 truncate rounded border border-amber-accent/35 bg-amber-accent/10 px-1.5 py-1 text-left font-mono text-[10px] text-amber-bright hover:border-amber-accent cursor-pointer"
                       >
                         {customName}
-                      </span>
+                      </button>
                       <button
                         type="button"
                         onClick={() => onClearSample(ch.id)}
@@ -99,20 +101,14 @@ export default function MixerView({
                       </button>
                     </>
                   ) : (
-                    <label className="flex w-full cursor-pointer items-center justify-center gap-1.5 rounded border border-dashed border-line px-2 py-1 text-[11px] text-ink-muted transition-colors hover:border-line-strong hover:text-ink">
-                      <Upload className="h-3 w-3" />
+                    <button
+                      type="button"
+                      onClick={() => onOpenSampleBrowser(ch.id)}
+                      className="flex w-full cursor-pointer items-center justify-center gap-1.5 rounded border border-dashed border-line px-2 py-1 text-[11px] text-ink-muted transition-colors hover:border-line-strong hover:text-ink"
+                    >
+                      <FolderOpen className="h-3 w-3 shrink-0" />
                       <span className="truncate">Sample</span>
-                      <input
-                        type="file"
-                        aria-label={`Upload audio sample for ${ch.name}`}
-                        className="sr-only"
-                        onChange={(e) => {
-                          const file = e.target.files?.[0];
-                          if (file) onLoadSample(ch.id, file);
-                          e.target.value = '';
-                        }}
-                      />
-                    </label>
+                    </button>
                   )}
                 </div>
 

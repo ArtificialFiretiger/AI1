@@ -449,6 +449,7 @@ class LiveDrumEngine {
     this.analyser = null;
     this.unlocked = false;
     this.customBuffers = new Map();
+    this.urlBufferCache = new Map();
     this.channelPeaks = {};
     this.masterParams = { drive: 0.22, tone: 0.05, compression: 0.35, volume: 0.85 };
   }
@@ -511,6 +512,44 @@ class LiveDrumEngine {
       0.03
     );
     this.bus.output.gain.setTargetAtTime(this.masterParams.volume ?? 0.85, now, 0.03);
+  }
+
+  async fetchAndDecodeUrl(url) {
+    const ctx = this.unlock();
+    const cached = this.urlBufferCache.get(url);
+    if (cached) return { ctx, buffer: cached };
+
+    const res = await fetch(url);
+    if (!res.ok) {
+      throw new Error(`Could not fetch sample (${res.status}).`);
+    }
+    const arrayBuffer = await res.arrayBuffer();
+    if (!arrayBuffer || arrayBuffer.byteLength === 0) {
+      throw new Error('The selected audio file appears to be empty.');
+    }
+    const decoded = await decodeAudioBufferSafe(ctx, arrayBuffer);
+    this.urlBufferCache.set(url, decoded);
+    return { ctx, buffer: decoded };
+  }
+
+  async previewSampleUrl(url) {
+    const { ctx, buffer } = await this.fetchAndDecodeUrl(url);
+    const src = ctx.createBufferSource();
+    src.buffer = buffer;
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.85, ctx.currentTime);
+    src.connect(gain);
+    gain.connect(this.bus ? this.bus.input : ctx.destination);
+    src.start(ctx.currentTime);
+  }
+
+  async loadCustomSampleFromUrl(channelId, url, name) {
+    const { buffer } = await this.fetchAndDecodeUrl(url);
+    this.customBuffers.set(channelId, {
+      buffer,
+      name,
+    });
+    return { name, duration: buffer.duration };
   }
 
   async loadCustomSample(channelId, file) {

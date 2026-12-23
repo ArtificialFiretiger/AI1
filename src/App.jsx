@@ -17,6 +17,7 @@ import SequencerView from './components/SequencerView.jsx';
 import MixerView from './components/MixerView.jsx';
 import LibraryView from './components/LibraryView.jsx';
 import ExportModal from './components/ExportModal.jsx';
+import SampleBrowserModal from './components/SampleBrowserModal.jsx';
 
 const STORAGE_KEY = 'drumsmith_saved_grooves_v1';
 
@@ -47,6 +48,7 @@ export default function App() {
 
   const [view, setView] = useState('sequencer');
   const [isExportOpen, setIsExportOpen] = useState(false);
+  const [sampleBrowserChannelId, setSampleBrowserChannelId] = useState(null);
 
   const [genreId, setGenreId] = useState(initialPreset.genreId);
   const [kitId, setKitId] = useState(initialPreset.kitId);
@@ -401,6 +403,29 @@ export default function App() {
       } catch (err) {
         const reason = err?.message || 'Unsupported audio format.';
         showNotice(`Could not load "${file.name}" on ${label}: ${reason}`, 'error');
+        throw err;
+      }
+    },
+    [handleAudition, showNotice]
+  );
+
+  const handleLoadSampleFromUrl = useCallback(
+    async (channelId, sample) => {
+      const ch = DRUM_CHANNELS.find((c) => c.id === channelId);
+      const label = ch ? ch.name : channelId;
+      try {
+        const info = await drumEngine.loadCustomSampleFromUrl(
+          channelId,
+          sample.url,
+          sample.fileName
+        );
+        setCustomSamples((prev) => ({ ...prev, [channelId]: info.name }));
+        showNotice(`Loaded "${info.name}" from samples/${sample.folder} on ${label}.`, 'ok');
+        handleAudition(channelId);
+      } catch (err) {
+        const reason = err?.message || 'Unsupported audio format.';
+        showNotice(`Could not load "${sample.fileName}" on ${label}: ${reason}`, 'error');
+        throw err;
       }
     },
     [handleAudition, showNotice]
@@ -649,7 +674,7 @@ export default function App() {
             onUpdateMaster={handleUpdateMaster}
             onAudition={handleAudition}
             customSamples={customSamples}
-            onLoadSample={handleLoadSample}
+            onOpenSampleBrowser={(chId) => setSampleBrowserChannelId(chId)}
             onClearSample={handleClearSample}
             isPlaying={isPlaying}
           />
@@ -678,6 +703,18 @@ export default function App() {
         genreName={currentGenre.name}
         mixer={mixer}
         masterParams={masterParams}
+      />
+
+      <SampleBrowserModal
+        isOpen={sampleBrowserChannelId !== null}
+        channel={DRUM_CHANNELS.find((c) => c.id === sampleBrowserChannelId) || null}
+        currentSampleName={
+          sampleBrowserChannelId ? customSamples[sampleBrowserChannelId] || '' : ''
+        }
+        onClose={() => setSampleBrowserChannelId(null)}
+        onSelectFolderSample={handleLoadSampleFromUrl}
+        onUploadFile={handleLoadSample}
+        onClearSample={handleClearSample}
       />
     </div>
   );
