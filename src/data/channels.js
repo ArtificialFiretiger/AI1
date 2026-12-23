@@ -206,6 +206,8 @@ export function createInitialMixer() {
       pitch: ch.defaultPitch,
       decay: ch.defaultDecay,
       drive: ch.defaultDrive,
+      reverb: ch.defaultReverb ?? 0,
+      delay: ch.defaultDelay ?? 0,
       muted: false,
       solo: false,
     };

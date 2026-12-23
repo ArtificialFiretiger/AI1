@@ -37,7 +37,59 @@ export function makeSaturationCurve(amount = 0.25) {
   return curve;
 }
 
-export function createMasterBus(ctx, masterParams = {}) {
+export const DELAY_SYNC_OPTIONS = [
+  { id: '1/16', label: '1/16', beats: 0.25 },
+  { id: '1/8', label: '1/8', beats: 0.5 },
+  { id: '1/8d', label: '1/8D', beats: 0.75 },
+  { id: '1/4', label: '1/4', beats: 1 },
+];
+
+export function getDelayTimeSeconds(bpm = 120, delaySync = '1/8d') {
+  const safeBpm = Math.max(40, Math.min(260, Number(bpm) || 120));
+  const opt =
+    DELAY_SYNC_OPTIONS.find((item) => item.id === delaySync) || DELAY_SYNC_OPTIONS[2];
+  return Math.max(0.04, Math.min(1.8, (60 / safeBpm) * opt.beats));
+}
+
+export function getReverbSeconds(reverbDecay = 0.45) {
+  const clamped = Math.max(0.15, Math.min(1, Number(reverbDecay) || 0.45));
+  return 0.45 + clamped * 2.85;
+}
+
+const impulseCache = new WeakMap();
+
+function getReverbImpulse(ctx, decayAmount = 0.45) {
+  const bucket = Math.round(Math.max(0.15, Math.min(1, decayAmount)) * 20);
+  let perCtx = impulseCache.get(ctx);
+  if (!perCtx) {
+    perCtx = new Map();
+    impulseCache.set(ctx, perCtx);
+  }
+  if (perCtx.has(bucket)) return perCtx.get(bucket);
+
+  const seconds = getReverbSeconds(bucket / 20);
+  const length = Math.max(1, Math.floor(ctx.sampleRate * seconds));
+  const impulse = ctx.createBuffer(2, length, ctx.sampleRate);
+
+  for (let ch = 0; ch < 2; ch++) {
+    const data = impulse.getChannelData(ch);
+    let lp = 0;
+    for (let i = 0; i < length; i++) {
+      const t = i / length;
+      // Exponential tail with slight pre-fade and high-frequency air damping
+      const env = Math.min(1, i / (ctx.sampleRate * 0.008)) * Math.pow(1 - t, 2.8);
+      const white = Math.random() * 2 - 1;
+      const damp = 0.25 + (1 - t) * 0.45;
+      lp += damp * (white - lp);
+      data[i] = lp * env * 0.85;
+    }
+  }
+
+  perCtx.set(bucket, impulse);
+  return impulse;
+}
+
+export function createMasterBus(ctx, masterParams = {}, bpm = 120) {
   const input = ctx.createGain();
   const lowCut = ctx.createBiquadFilter();
   lowCut.type = 'highpass';
@@ -68,7 +120,61 @@ export function createMasterBus(ctx, masterParams = {}) {
   tone.connect(comp);
   comp.connect(output);
 
-  return { input, output, shaper, tone, comp };
+  // Send Reverb Bus (high-passed algorithmic stereo convolution)
+  const reverbSend = ctx.createGain();
+  const reverbHp = ctx.createBiquadFilter();
+  reverbHp.type = 'highpass';
+  reverbHp.frequency.value = 180;
+  const reverbNode = ctx.createConvolver();
+  reverbNode.buffer = getReverbImpulse(ctx, masterParams.reverbDecay ?? 0.45);
+  const reverbReturn = ctx.createGain();
+  reverbReturn.gain.value = masterParams.reverbLevel ?? 0.45;
+  reverbSend.connect(reverbHp);
+  reverbHp.connect(reverbNode);
+  reverbNode.connect(reverbReturn);
+  reverbReturn.connect(input);
+
+  // Send Delay Bus (tempo-synced filtered analog-style feedback delay)
+  const delaySend = ctx.createGain();
+  const delayHp = ctx.createBiquadFilter();
+  delayHp.type = 'highpass';
+  delayHp.frequency.value = 200;
+  const delayLp = ctx.createBiquadFilter();
+  delayLp.type = 'lowpass';
+  delayLp.frequency.value = 3600;
+  const delayNode = ctx.createDelay(2.0);
+  delayNode.delayTime.value = getDelayTimeSeconds(bpm, masterParams.delaySync ?? '1/8d');
+  const delayFeedback = ctx.createGain();
+  delayFeedback.gain.value = Math.max(
+    0,
+    Math.min(0.82, masterParams.delayFeedback ?? 0.38)
+  );
+  const delayReturn = ctx.createGain();
+  delayReturn.gain.value = masterParams.delayLevel ?? 0.42;
+
+  delaySend.connect(delayHp);
+  delayHp.connect(delayLp);
+  delayLp.connect(delayNode);
+  delayNode.connect(delayFeedback);
+  delayFeedback.connect(delayLp);
+  delayNode.connect(delayReturn);
+  delayReturn.connect(input);
+
+  return {
+    input,
+    output,
+    shaper,
+    tone,
+    comp,
+    reverbSend,
+    reverbNode,
+    reverbReturn,
+    reverbDecayBucket: Math.round(Math.max(0.15, Math.min(1, masterParams.reverbDecay ?? 0.45)) * 20),
+    delaySend,
+    delayNode,
+    delayFeedback,
+    delayReturn,
+  };
 }
 
 function registerOpenHat(ctx, gainNode, time) {
@@ -109,6 +215,8 @@ export function triggerDrumVoice({
   kitId = '808-trap',
   channelParams = {},
   customBuffer = null,
+  reverbSend = null,
+  delaySend = null,
 }) {
   const time =
     typeof ctx.startRendering === 'function'
@@ -122,10 +230,11 @@ export function triggerDrumVoice({
   const decayScale = 0.45 + (channelParams.decay ?? 0.5) * 1.15;
   const driveAmt = channelParams.drive ?? 0.1;
 
-  // Channel output chain: optional saturation -> panner -> channel gain -> destination
+  // Channel output chain: optional saturation -> channel gain -> panner -> dry + FX sends
   const outGain = ctx.createGain();
   outGain.gain.setValueAtTime(vol, time);
 
+  let sendTap = outGain;
   const panner =
     typeof ctx.createStereoPanner === 'function' ? ctx.createStereoPanner() : null;
   if (panner) {
@@ -135,8 +244,25 @@ export function triggerDrumVoice({
     );
     outGain.connect(panner);
     panner.connect(destination);
+    sendTap = panner;
   } else {
     outGain.connect(destination);
+  }
+
+  const revAmt = Math.max(0, Math.min(1, channelParams.reverb ?? 0));
+  if (reverbSend && revAmt > 0.005) {
+    const rGain = ctx.createGain();
+    rGain.gain.setValueAtTime(revAmt, time);
+    sendTap.connect(rGain);
+    rGain.connect(reverbSend);
+  }
+
+  const dlyAmt = Math.max(0, Math.min(1, channelParams.delay ?? 0));
+  if (delaySend && dlyAmt > 0.005) {
+    const dGain = ctx.createGain();
+    dGain.gain.setValueAtTime(dlyAmt, time);
+    sendTap.connect(dGain);
+    dGain.connect(delaySend);
   }
 
   let entryNode = outGain;
@@ -543,7 +669,18 @@ class LiveDrumEngine {
     this.urlBufferCache = new Map();
     this.uploadedBufferCache = new Map();
     this.channelPeaks = {};
-    this.masterParams = { drive: 0.22, tone: 0.05, compression: 0.35, volume: 0.85 };
+    this.masterParams = {
+      drive: 0.22,
+      tone: 0.05,
+      compression: 0.35,
+      volume: 0.85,
+      reverbLevel: 0.45,
+      reverbDecay: 0.45,
+      delayLevel: 0.42,
+      delayFeedback: 0.38,
+      delaySync: '1/8d',
+    };
+    this.bpm = 120;
   }
 
   ensureContext() {
@@ -551,7 +688,7 @@ class LiveDrumEngine {
     if (!this.ctx) {
       const AudioCtx = window.AudioContext || window.webkitAudioContext;
       this.ctx = new AudioCtx();
-      this.bus = createMasterBus(this.ctx, this.masterParams);
+      this.bus = createMasterBus(this.ctx, this.masterParams, this.bpm);
       this.analyser = this.ctx.createAnalyser();
       this.analyser.fftSize = 256;
       this.analyser.smoothingTimeConstant = 0.78;
@@ -587,8 +724,13 @@ class LiveDrumEngine {
     return this.ctx ? this.ctx.state : 'uninitialized';
   }
 
-  updateMaster(params) {
-    this.masterParams = { ...this.masterParams, ...params };
+  updateMaster(params, bpm) {
+    if (params) {
+      this.masterParams = { ...this.masterParams, ...params };
+    }
+    if (Number.isFinite(bpm)) {
+      this.bpm = bpm;
+    }
     if (!this.bus || !this.ctx) return;
     const now = this.ctx.currentTime;
     this.bus.shaper.curve = makeSaturationCurve(this.masterParams.drive ?? 0.2);
@@ -604,6 +746,40 @@ class LiveDrumEngine {
       0.03
     );
     this.bus.output.gain.setTargetAtTime(this.masterParams.volume ?? 0.85, now, 0.03);
+
+    // Reverb send return & impulse response
+    this.bus.reverbReturn.gain.setTargetAtTime(
+      this.masterParams.reverbLevel ?? 0.45,
+      now,
+      0.03
+    );
+    const nextBucket = Math.round(
+      Math.max(0.15, Math.min(1, this.masterParams.reverbDecay ?? 0.45)) * 20
+    );
+    if (nextBucket !== this.bus.reverbDecayBucket) {
+      this.bus.reverbNode.buffer = getReverbImpulse(
+        this.ctx,
+        this.masterParams.reverbDecay ?? 0.45
+      );
+      this.bus.reverbDecayBucket = nextBucket;
+    }
+
+    // Delay send return, feedback & tempo-synced time
+    this.bus.delayReturn.gain.setTargetAtTime(
+      this.masterParams.delayLevel ?? 0.42,
+      now,
+      0.03
+    );
+    this.bus.delayFeedback.gain.setTargetAtTime(
+      Math.max(0, Math.min(0.82, this.masterParams.delayFeedback ?? 0.38)),
+      now,
+      0.03
+    );
+    this.bus.delayNode.delayTime.setTargetAtTime(
+      getDelayTimeSeconds(this.bpm, this.masterParams.delaySync ?? '1/8d'),
+      now,
+      0.04
+    );
   }
 
   async fetchAndDecodeUrl(url) {
@@ -864,6 +1040,8 @@ class LiveDrumEngine {
       kitId,
       channelParams,
       customBuffer: entry ? entry.buffer : null,
+      reverbSend: this.bus.reverbSend,
+      delaySend: this.bus.delaySend,
     });
     const peak = Math.min(1, ((channelParams?.volume ?? 0.85) * velocity) / 115);
     this.channelPeaks[channelId] = Math.max(this.channelPeaks[channelId] || 0, peak);

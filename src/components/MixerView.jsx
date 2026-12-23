@@ -1,7 +1,12 @@
 import { useEffect, useState } from 'react';
 import { FolderOpen, RotateCcw, X } from 'lucide-react';
 import { DRUM_CHANNELS } from '../data/channels.js';
-import { drumEngine } from '../audio/synthEngine.js';
+import {
+  DELAY_SYNC_OPTIONS,
+  drumEngine,
+  getDelayTimeSeconds,
+  getReverbSeconds,
+} from '../audio/synthEngine.js';
 
 export default function MixerView({
   mixer,
@@ -14,6 +19,7 @@ export default function MixerView({
   onOpenSampleBrowser,
   onClearSample,
   isPlaying,
+  bpm = 120,
 }) {
   const [peaks, setPeaks] = useState({});
 
@@ -38,7 +44,8 @@ export default function MixerView({
             Console Mixer
           </h1>
           <p className="mt-1 text-sm text-ink-muted">
-            Shape pitch, decay, saturation, pan, and bus compression across all eight channels.
+            Shape pitch, decay, saturation, pan, send reverb &amp; delay, and bus compression across
+            all eight channels.
           </p>
         </div>
         <button
@@ -153,6 +160,24 @@ export default function MixerView({
                     step={0.02}
                     num={state.pan}
                     onChange={(v) => onUpdateChannel(ch.id, { pan: v })}
+                  />
+                  <ParamRow
+                    label="Reverb"
+                    value={`${Math.round((state.reverb ?? 0) * 100)}%`}
+                    min={0}
+                    max={1}
+                    step={0.01}
+                    num={state.reverb ?? 0}
+                    onChange={(v) => onUpdateChannel(ch.id, { reverb: v })}
+                  />
+                  <ParamRow
+                    label="Delay"
+                    value={`${Math.round((state.delay ?? 0) * 100)}%`}
+                    min={0}
+                    max={1}
+                    step={0.01}
+                    num={state.delay ?? 0}
+                    onChange={(v) => onUpdateChannel(ch.id, { delay: v })}
                   />
                 </div>
 
@@ -271,6 +296,113 @@ export default function MixerView({
               </div>
               <div className="mt-2 text-center font-mono text-xs text-amber-bright tabular-nums">
                 {Math.round(masterParams.volume * 100)}%
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Send Effects Rack: Stereo Reverb & Tempo-Synced Delay */}
+      <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-2">
+        <div className="rounded-lg border border-line bg-rack p-4">
+          <div className="mb-3 flex items-baseline justify-between gap-3 border-b border-line pb-2.5">
+            <div>
+              <h2 className="font-display text-sm font-semibold text-ink">
+                Send Reverb
+              </h2>
+              <p className="mt-0.5 text-[11px] text-ink-muted">
+                High-passed stereo space — turn up Reverb on any channel above.
+              </p>
+            </div>
+            <span className="font-mono text-[11px] text-amber-bright tabular-nums shrink-0">
+              {getReverbSeconds(masterParams.reverbDecay ?? 0.45).toFixed(2)}s tail
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <ParamRow
+              label="Return"
+              value={`${Math.round((masterParams.reverbLevel ?? 0.45) * 100)}%`}
+              min={0}
+              max={1}
+              step={0.01}
+              num={masterParams.reverbLevel ?? 0.45}
+              onChange={(v) => onUpdateMaster({ reverbLevel: v })}
+            />
+            <ParamRow
+              label="Decay"
+              value={`${getReverbSeconds(masterParams.reverbDecay ?? 0.45).toFixed(2)}s`}
+              min={0.15}
+              max={1}
+              step={0.01}
+              num={masterParams.reverbDecay ?? 0.45}
+              onChange={(v) => onUpdateMaster({ reverbDecay: v })}
+            />
+          </div>
+        </div>
+
+        <div className="rounded-lg border border-line bg-rack p-4">
+          <div className="mb-3 flex items-baseline justify-between gap-3 border-b border-line pb-2.5">
+            <div>
+              <h2 className="font-display text-sm font-semibold text-ink">
+                Send Delay
+              </h2>
+              <p className="mt-0.5 text-[11px] text-ink-muted">
+                Tempo-synced filtered echo — turn up Delay on any channel above.
+              </p>
+            </div>
+            <span className="font-mono text-[11px] text-amber-bright tabular-nums shrink-0">
+              {Math.round(
+                getDelayTimeSeconds(bpm, masterParams.delaySync ?? '1/8d') * 1000
+              )}{' '}
+              ms
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+            <ParamRow
+              label="Return"
+              value={`${Math.round((masterParams.delayLevel ?? 0.42) * 100)}%`}
+              min={0}
+              max={1}
+              step={0.01}
+              num={masterParams.delayLevel ?? 0.42}
+              onChange={(v) => onUpdateMaster({ delayLevel: v })}
+            />
+            <ParamRow
+              label="Feedback"
+              value={`${Math.round((masterParams.delayFeedback ?? 0.38) * 100)}%`}
+              min={0}
+              max={0.82}
+              step={0.01}
+              num={masterParams.delayFeedback ?? 0.38}
+              onChange={(v) => onUpdateMaster({ delayFeedback: v })}
+            />
+            <div>
+              <div className="mb-1.5 flex items-center justify-between text-[11px]">
+                <span className="text-ink-muted">Sync</span>
+                <span className="font-mono text-ink tabular-nums">
+                  {bpm} BPM
+                </span>
+              </div>
+              <div className="grid grid-cols-4 gap-1">
+                {DELAY_SYNC_OPTIONS.map((opt) => {
+                  const active = (masterParams.delaySync ?? '1/8d') === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => onUpdateMaster({ delaySync: opt.id })}
+                      className={`rounded border py-1 font-mono text-[10px] font-medium transition-colors cursor-pointer ${
+                        active
+                          ? 'border-amber-accent bg-amber-accent/20 text-amber-bright'
+                          : 'border-line bg-well text-ink-muted hover:text-ink'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
               </div>
             </div>
           </div>

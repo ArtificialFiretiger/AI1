@@ -71,11 +71,16 @@ export async function renderWavBlob({
   const totalSteps = bars * 16;
   const stepSec = 60 / bpm / 4;
   const loopDuration = totalSteps * stepSec;
-  const tailSec = 1.4; // preserve cymbal/kick tail cleanly
+  const hasFx = DRUM_CHANNELS.some((ch) => {
+    if (soloChannelId && ch.id !== soloChannelId) return false;
+    const chM = mixer[ch.id];
+    return (chM?.reverb ?? 0) > 0.005 || (chM?.delay ?? 0) > 0.005;
+  });
+  const tailSec = hasFx ? 2.6 : 1.4; // preserve cymbal/reverb/delay tail cleanly
   const totalSamples = Math.ceil((loopDuration + tailSec) * sampleRate);
 
   const offline = new OfflineAudioContext(2, totalSamples, sampleRate);
-  const bus = createMasterBus(offline, masterParams);
+  const bus = createMasterBus(offline, masterParams, bpm);
   bus.output.connect(offline.destination);
 
   const anySolo = DRUM_CHANNELS.some((ch) => mixer[ch.id]?.solo);
@@ -104,6 +109,8 @@ export async function renderWavBlob({
           kitId,
           channelParams: chMixer,
           customBuffer: customBuffers[ch.id] || null,
+          reverbSend: bus.reverbSend,
+          delaySend: bus.delaySend,
         });
       }
     }

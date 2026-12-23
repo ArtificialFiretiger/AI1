@@ -101,12 +101,9 @@ export default function App() {
   const [lockedChannels, setLockedChannels] = useState({});
   const [selectedChannelId, setSelectedChannelId] = useState('chh');
   const [mixer, setMixer] = useState(() => createInitialMixer());
-  const [masterParams, setMasterParams] = useState({
-    drive: 0.22,
-    tone: 0.05,
-    compression: 0.35,
-    volume: 0.85,
-  });
+  const [masterParams, setMasterParams] = useState(() => ({
+    ...DEFAULT_MASTER_PARAMS,
+  }));
   const [customSamples, setCustomSamples] = useState({});
   const [uploadedSamples, setUploadedSamples] = useState(() => loadUploadedSamples());
   const [savedGrooves, setSavedGrooves] = useState(() => loadSavedGrooves());
@@ -149,8 +146,8 @@ export default function App() {
   const masterParamsRef = useRef(masterParams);
   useEffect(() => {
     masterParamsRef.current = masterParams;
-    drumEngine.updateMaster(masterParams);
-  }, [masterParams]);
+    drumEngine.updateMaster(masterParams, bpm);
+  }, [masterParams, bpm]);
 
   useEffect(() => {
     try {
@@ -1148,7 +1145,10 @@ export default function App() {
           <MixerView
             mixer={mixer}
             onUpdateChannel={handleUpdateChannel}
-            onResetMixer={() => setMixer(createInitialMixer())}
+            onResetMixer={() => {
+              setMixer(createInitialMixer());
+              setMasterParams({ ...DEFAULT_MASTER_PARAMS });
+            }}
             masterParams={masterParams}
             onUpdateMaster={handleUpdateMaster}
             onAudition={handleAudition}
@@ -1156,6 +1156,7 @@ export default function App() {
             onOpenSampleBrowser={(chId) => setSampleBrowserChannelId(chId)}
             onClearSample={handleClearSample}
             isPlaying={isPlaying}
+            bpm={bpm}
           />
         )}
 

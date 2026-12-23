@@ -8,7 +8,14 @@ export const DEFAULT_MASTER_PARAMS = {
   tone: 0.05,
   compression: 0.35,
   volume: 0.85,
+  reverbLevel: 0.45,
+  reverbDecay: 0.45,
+  delayLevel: 0.42,
+  delayFeedback: 0.38,
+  delaySync: '1/8d',
 };
+
+const VALID_DELAY_SYNCS = ['1/16', '1/8', '1/8d', '1/4'];
 
 function clampNumber(value, min, max, fallback) {
   const num = Number(value);
@@ -26,6 +33,8 @@ export function normalizeMixer(rawMixer) {
       pitch: Math.round(clampNumber(src?.pitch, -12, 12, ch.defaultPitch)),
       decay: clampNumber(src?.decay, 0.08, 1, ch.defaultDecay),
       drive: clampNumber(src?.drive, 0, 1, ch.defaultDrive),
+      reverb: clampNumber(src?.reverb, 0, 1, ch.defaultReverb ?? 0),
+      delay: clampNumber(src?.delay, 0, 1, ch.defaultDelay ?? 0),
       muted: Boolean(src?.muted),
       solo: Boolean(src?.solo),
     };
@@ -35,6 +44,10 @@ export function normalizeMixer(rawMixer) {
 
 export function normalizeMasterParams(rawMaster) {
   const src = rawMaster && typeof rawMaster === 'object' ? rawMaster : null;
+  const sync =
+    typeof src?.delaySync === 'string' && VALID_DELAY_SYNCS.includes(src.delaySync)
+      ? src.delaySync
+      : DEFAULT_MASTER_PARAMS.delaySync;
   return {
     drive: clampNumber(src?.drive, 0, 1, DEFAULT_MASTER_PARAMS.drive),
     tone: clampNumber(src?.tone, -1, 1, DEFAULT_MASTER_PARAMS.tone),
@@ -45,6 +58,31 @@ export function normalizeMasterParams(rawMaster) {
       DEFAULT_MASTER_PARAMS.compression
     ),
     volume: clampNumber(src?.volume, 0, 1.2, DEFAULT_MASTER_PARAMS.volume),
+    reverbLevel: clampNumber(
+      src?.reverbLevel,
+      0,
+      1,
+      DEFAULT_MASTER_PARAMS.reverbLevel
+    ),
+    reverbDecay: clampNumber(
+      src?.reverbDecay,
+      0.15,
+      1,
+      DEFAULT_MASTER_PARAMS.reverbDecay
+    ),
+    delayLevel: clampNumber(
+      src?.delayLevel,
+      0,
+      1,
+      DEFAULT_MASTER_PARAMS.delayLevel
+    ),
+    delayFeedback: clampNumber(
+      src?.delayFeedback,
+      0,
+      0.82,
+      DEFAULT_MASTER_PARAMS.delayFeedback
+    ),
+    delaySync: sync,
   };
 }
 
