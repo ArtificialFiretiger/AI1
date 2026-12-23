@@ -208,6 +208,9 @@ export function createInitialMixer() {
       drive: ch.defaultDrive,
       reverb: ch.defaultReverb ?? 0,
       delay: ch.defaultDelay ?? 0,
+      sampleStart: 0,
+      sampleEnd: 1,
+      sampleHold: true,
       muted: false,
       solo: false,
     };

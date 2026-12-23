@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { FolderOpen, RotateCcw, X } from 'lucide-react';
+import { FolderOpen, RotateCcw, Scissors, X } from 'lucide-react';
 import { DRUM_CHANNELS } from '../data/channels.js';
 import {
   DELAY_SYNC_OPTIONS,
@@ -17,6 +17,7 @@ export default function MixerView({
   onAudition,
   customSamples,
   onOpenSampleBrowser,
+  onOpenSampleTrim,
   onClearSample,
   isPlaying,
   bpm = 120,
@@ -86,7 +87,7 @@ export default function MixerView({
                   </span>
                 </button>
 
-                {/* Sample Chooser (Browse Folder or Upload) */}
+                {/* Sample Chooser (Browse Folder, Trim Waveform, or Remove) */}
                 <div className="mb-3 flex h-7 items-center gap-1">
                   {customName ? (
                     <>
@@ -98,6 +99,22 @@ export default function MixerView({
                       >
                         {customName}
                       </button>
+                      {onOpenSampleTrim && (
+                        <button
+                          type="button"
+                          onClick={() => onOpenSampleTrim(ch.id)}
+                          title="Trim sample start & end on waveform"
+                          aria-label={`Trim sample for ${ch.name}`}
+                          className={`rounded p-1 transition-colors cursor-pointer ${
+                            (state.sampleStart ?? 0) > 0.001 ||
+                            (state.sampleEnd ?? 1) < 0.999
+                              ? 'bg-amber-accent/20 text-amber-bright'
+                              : 'text-ink-subtle hover:bg-panel hover:text-amber-bright'
+                          }`}
+                        >
+                          <Scissors className="h-3 w-3" />
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() => onClearSample(ch.id)}

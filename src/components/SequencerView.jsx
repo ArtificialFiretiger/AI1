@@ -11,6 +11,7 @@ import {
   Play,
   Plus,
   RefreshCw,
+  Scissors,
   Square,
   Unlock,
   Upload,
@@ -19,7 +20,9 @@ import {
 } from 'lucide-react';
 import { DRUM_CHANNELS, SOUND_KITS } from '../data/channels.js';
 import { GENRES } from '../data/genres.js';
+import { drumEngine } from '../audio/synthEngine.js';
 import WaveformScope from './WaveformScope.jsx';
+import SampleWaveformEditor from './SampleWaveformEditor.jsx';
 
 export default function SequencerView({
   isPlaying,
@@ -67,6 +70,8 @@ export default function SequencerView({
   onAudition,
   onLoadSample,
   onClearSample,
+  onOpenSampleBrowser,
+  onOpenSampleTrim,
   onSaveGroove,
   historyCount,
   canStepBack,
@@ -407,9 +412,9 @@ export default function SequencerView({
         </div>
 
         <div className="overflow-x-auto pb-1">
-          <div className="min-w-[960px] space-y-1.5">
+          <div className="min-w-[990px] space-y-1.5">
             {/* Step Number Ruler */}
-            <div className="grid grid-cols-[276px_1fr] items-center gap-3 pb-1">
+            <div className="grid grid-cols-[306px_1fr] items-center gap-3 pb-1">
               <div className="px-1 text-[11px] font-medium text-ink-subtle">
                 Channel · M / S · Lock · Roll
               </div>
@@ -448,7 +453,7 @@ export default function SequencerView({
               return (
                 <div
                   key={ch.id}
-                  className={`grid grid-cols-[276px_1fr] items-center gap-3 rounded-lg border px-2 py-1.5 transition-colors ${
+                  className={`grid grid-cols-[306px_1fr] items-center gap-3 rounded-lg border px-2 py-1.5 transition-colors ${
                     isSelected
                       ? 'border-amber-accent/40 bg-panel/70'
                       : 'border-transparent hover:bg-panel/40'
@@ -528,15 +533,35 @@ export default function SequencerView({
                     </button>
 
                     {customName ? (
-                      <button
-                        type="button"
-                        title={`Remove custom sample (${customName})`}
-                        aria-label={`Remove custom sample for ${ch.name}`}
-                        onClick={() => onClearSample(ch.id)}
-                        className="inline-flex h-8 w-7 items-center justify-center rounded border border-amber-accent/50 bg-amber-accent/10 text-amber-bright hover:bg-amber-accent/20 cursor-pointer shrink-0"
-                      >
-                        <X className="h-3.5 w-3.5" />
-                      </button>
+                      <>
+                        <button
+                          type="button"
+                          title={`Trim sample start/end (${customName})`}
+                          aria-label={`Trim sample for ${ch.name}`}
+                          onClick={() => {
+                            onSelectChannel(ch.id);
+                            if (onOpenSampleTrim) onOpenSampleTrim(ch.id);
+                            else setLaneMode('trim');
+                          }}
+                          className={`inline-flex h-8 w-7 items-center justify-center rounded border transition-colors cursor-pointer shrink-0 ${
+                            (chMixer.sampleStart ?? 0) > 0.001 ||
+                            (chMixer.sampleEnd ?? 1) < 0.999
+                              ? 'border-amber-accent bg-amber-accent/25 text-amber-bright'
+                              : 'border-amber-accent/50 bg-amber-accent/10 text-amber-bright hover:bg-amber-accent/20'
+                          }`}
+                        >
+                          <Scissors className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          title={`Remove custom sample (${customName})`}
+                          aria-label={`Remove custom sample for ${ch.name}`}
+                          onClick={() => onClearSample(ch.id)}
+                          className="inline-flex h-8 w-7 items-center justify-center rounded border border-line bg-well text-ink-subtle hover:border-red-500/50 hover:text-red-300 cursor-pointer shrink-0"
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </button>
+                      </>
                     ) : (
                       <label
                         title={`Load custom sample for ${ch.name} (WAV, MP3, M4A, OGG)`}
@@ -633,9 +658,9 @@ export default function SequencerView({
                 </div>
               );
             })}
-            {/* Divider + Aligned Velocity / Pitch & Roll Lane */}
+            {/* Divider + Aligned Velocity / Pitch / Pan / Trim Lane */}
             <div className="mt-3 border-t border-line pt-3">
-              <div className="grid grid-cols-[276px_1fr] items-start gap-3 rounded-lg border border-transparent px-2 py-1">
+              <div className="grid grid-cols-[306px_1fr] items-start gap-3 rounded-lg border border-transparent px-2 py-1">
                 {/* Left Control Column aligned with Drum Channel Headers */}
                 <div className="flex flex-col gap-2.5 pr-1">
                   <div>
@@ -645,10 +670,16 @@ export default function SequencerView({
                           ? 'Step Pitch'
                           : laneMode === 'pan'
                           ? 'Step Pan'
+                          : laneMode === 'trim'
+                          ? 'Sample Trim'
                           : 'Velocity & Rolls'}
                       </h2>
                       <span className="font-mono text-[11px] text-ink-subtle tabular-nums shrink-0">
-                        Bar {bars === 2 ? activePage + 1 : 1}
+                        {laneMode === 'trim'
+                          ? customSamples[selectedChannel.id]
+                            ? 'WAV'
+                            : 'Synth'
+                          : `Bar ${bars === 2 ? activePage + 1 : 1}`}
                       </span>
                     </div>
                     <p className="mt-0.5 truncate text-[11px] text-amber-bright/90">
@@ -656,22 +687,22 @@ export default function SequencerView({
                     </p>
                   </div>
 
-                  <div className="flex items-center gap-1 rounded-md border border-line bg-well p-0.5">
+                  <div className="grid grid-cols-4 gap-0.5 rounded-md border border-line bg-well p-0.5">
                     <button
                       type="button"
                       onClick={() => setLaneMode('velocity')}
-                      className={`flex-1 rounded px-2 py-1 text-[11px] font-medium transition-colors cursor-pointer ${
+                      className={`rounded px-1.5 py-1 text-[11px] font-medium transition-colors cursor-pointer ${
                         laneMode === 'velocity'
                           ? 'bg-panel text-ink shadow-xs'
                           : 'text-ink-muted hover:text-ink'
                       }`}
                     >
-                      Velocity
+                      Vel
                     </button>
                     <button
                       type="button"
                       onClick={() => setLaneMode('pitch')}
-                      className={`flex-1 rounded px-2 py-1 text-[11px] font-medium transition-colors cursor-pointer ${
+                      className={`rounded px-1.5 py-1 text-[11px] font-medium transition-colors cursor-pointer ${
                         laneMode === 'pitch'
                           ? 'bg-panel text-amber-bright shadow-xs'
                           : 'text-ink-muted hover:text-ink'
@@ -682,13 +713,24 @@ export default function SequencerView({
                     <button
                       type="button"
                       onClick={() => setLaneMode('pan')}
-                      className={`flex-1 rounded px-2 py-1 text-[11px] font-medium transition-colors cursor-pointer ${
+                      className={`rounded px-1.5 py-1 text-[11px] font-medium transition-colors cursor-pointer ${
                         laneMode === 'pan'
                           ? 'bg-panel text-amber-bright shadow-xs'
                           : 'text-ink-muted hover:text-ink'
                       }`}
                     >
                       Pan
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setLaneMode('trim')}
+                      className={`rounded px-1.5 py-1 text-[11px] font-medium transition-colors cursor-pointer ${
+                        laneMode === 'trim'
+                          ? 'bg-panel text-amber-bright shadow-xs'
+                          : 'text-ink-muted hover:text-ink'
+                      }`}
+                    >
+                      Trim
                     </button>
                   </div>
 
@@ -698,6 +740,8 @@ export default function SequencerView({
                         ? 'Drag -12 to +12 st · Click chip to zero'
                         : laneMode === 'pan'
                         ? 'Drag up R / down L · Click chip to center'
+                        : laneMode === 'trim'
+                        ? 'Click waveform to set Start & End'
                         : 'Drag bars · Click chip for rolls'}
                     </span>
                     {laneMode === 'pitch' && hasAnyPitchedStep && onResetChannelPitch && (
@@ -721,8 +765,28 @@ export default function SequencerView({
                   </div>
                 </div>
 
-                {/* Right 16-Column Sliders aligned pixel-for-pixel with Step Pads */}
-                {laneMode === 'velocity' ? (
+                {/* Right 16-Column Sliders or Full-Width Waveform Trim Editor */}
+                {laneMode === 'trim' ? (
+                  <SampleWaveformEditor
+                    compact
+                    channel={selectedChannel}
+                    buffer={drumEngine.getCustomSampleBuffer(selectedChannel.id)}
+                    sampleName={customSamples[selectedChannel.id] || ''}
+                    sampleStart={mixer[selectedChannel.id]?.sampleStart ?? 0}
+                    sampleEnd={mixer[selectedChannel.id]?.sampleEnd ?? 1}
+                    sampleHold={mixer[selectedChannel.id]?.sampleHold !== false}
+                    pitch={mixer[selectedChannel.id]?.pitch ?? 0}
+                    volume={mixer[selectedChannel.id]?.volume ?? 0.9}
+                    decay={mixer[selectedChannel.id]?.decay ?? 0.5}
+                    onChangeTrim={(patch) => onUpdateChannel(selectedChannel.id, patch)}
+                    onUploadSample={(file) => onLoadSample(selectedChannel.id, file)}
+                    onOpenSampleBrowser={
+                      onOpenSampleBrowser
+                        ? () => onOpenSampleBrowser(selectedChannel.id)
+                        : undefined
+                    }
+                  />
+                ) : laneMode === 'velocity' ? (
                   <div
                     className="grid grid-cols-16 gap-1.5"
                     onPointerUp={() => {

@@ -19,6 +19,7 @@ import LibraryView from './components/LibraryView.jsx';
 import LandingView from './components/LandingView.jsx';
 import ExportModal from './components/ExportModal.jsx';
 import SampleBrowserModal from './components/SampleBrowserModal.jsx';
+import SampleTrimModal from './components/SampleTrimModal.jsx';
 import HistoryDrawer from './components/HistoryDrawer.jsx';
 import {
   DEFAULT_MASTER_PARAMS,
@@ -95,6 +96,7 @@ export default function App() {
   const [view, setView] = useState('landing');
   const [isExportOpen, setIsExportOpen] = useState(false);
   const [sampleBrowserChannelId, setSampleBrowserChannelId] = useState(null);
+  const [trimModalChannelId, setTrimModalChannelId] = useState(null);
 
   const [genreId, setGenreId] = useState(initialPreset.genreId);
   const [kitId, setKitId] = useState(initialPreset.kitId);
@@ -620,6 +622,34 @@ export default function App() {
     setMasterParams((prev) => ({ ...prev, ...patch }));
   }, []);
 
+  const resetSampleTrim = useCallback((channelId) => {
+    const patch = { sampleStart: 0, sampleEnd: 1, sampleHold: true };
+    setMixer((prev) => ({
+      ...prev,
+      [channelId]: { ...prev[channelId], ...patch },
+    }));
+    stateRef.current = {
+      ...stateRef.current,
+      mixer: {
+        ...stateRef.current.mixer,
+        [channelId]: { ...stateRef.current.mixer[channelId], ...patch },
+      },
+    };
+    return patch;
+  }, []);
+
+  const auditionFullSample = useCallback(
+    (channelId, trimPatch) => {
+      drumEngine.trigger({
+        channelId,
+        velocity: 108,
+        kitId,
+        channelParams: { ...mixer[channelId], ...trimPatch },
+      });
+    },
+    [kitId, mixer]
+  );
+
   const handleLoadSample = useCallback(
     async (channelId, file) => {
       const ch = DRUM_CHANNELS.find((c) => c.id === channelId);
@@ -644,16 +674,17 @@ export default function App() {
             (item) => item.fileName.toLowerCase() !== info.name.toLowerCase()
           ),
         ]);
+        const trimPatch = resetSampleTrim(channelId);
         setCustomSamples((prev) => ({ ...prev, [channelId]: info.name }));
         showNotice(`Loaded "${info.name}" on ${label} and added to Choose Sample.`, 'ok');
-        handleAudition(channelId);
+        auditionFullSample(channelId, trimPatch);
       } catch (err) {
         const reason = err?.message || 'Unsupported audio format.';
         showNotice(`Could not load "${file.name}" on ${label}: ${reason}`, 'error');
         throw err;
       }
     },
-    [handleAudition, showNotice]
+    [auditionFullSample, resetSampleTrim, showNotice]
   );
 
   const handleLoadUploadedSample = useCallback(
@@ -662,16 +693,17 @@ export default function App() {
       const label = ch ? ch.name : channelId;
       try {
         const info = await drumEngine.loadCustomSampleFromData(channelId, sample);
+        const trimPatch = resetSampleTrim(channelId);
         setCustomSamples((prev) => ({ ...prev, [channelId]: info.name }));
         showNotice(`Loaded "${info.name}" from Uploaded on ${label}.`, 'ok');
-        handleAudition(channelId);
+        auditionFullSample(channelId, trimPatch);
       } catch (err) {
         const reason = err?.message || 'Unsupported audio format.';
         showNotice(`Could not load "${sample.fileName}" on ${label}: ${reason}`, 'error');
         throw err;
       }
     },
-    [handleAudition, showNotice]
+    [auditionFullSample, resetSampleTrim, showNotice]
   );
 
   const handleDeleteUploadedSample = useCallback(
@@ -707,16 +739,17 @@ export default function App() {
             (item) => item.fileName.toLowerCase() !== info.name.toLowerCase()
           ),
         ]);
+        const trimPatch = resetSampleTrim(channelId);
         setCustomSamples((prev) => ({ ...prev, [channelId]: info.name }));
         showNotice(`Grabbed "${info.name}" on ${label} and added to Choose Sample.`, 'ok');
-        handleAudition(channelId);
+        auditionFullSample(channelId, trimPatch);
       } catch (err) {
         const reason = err?.message || 'Could not download sample from URL.';
         showNotice(`Could not load sample URL on ${label}: ${reason}`, 'error');
         throw err;
       }
     },
-    [handleAudition, showNotice]
+    [auditionFullSample, resetSampleTrim, showNotice]
   );
 
   const handleLoadSampleFromUrl = useCallback(
@@ -729,26 +762,31 @@ export default function App() {
           sample.url,
           sample.fileName
         );
+        const trimPatch = resetSampleTrim(channelId);
         setCustomSamples((prev) => ({ ...prev, [channelId]: info.name }));
         showNotice(`Loaded "${info.name}" from samples/${sample.folder} on ${label}.`, 'ok');
-        handleAudition(channelId);
+        auditionFullSample(channelId, trimPatch);
       } catch (err) {
         const reason = err?.message || 'Unsupported audio format.';
         showNotice(`Could not load "${sample.fileName}" on ${label}: ${reason}`, 'error');
         throw err;
       }
     },
-    [handleAudition, showNotice]
+    [auditionFullSample, resetSampleTrim, showNotice]
   );
 
-  const handleClearSample = useCallback((channelId) => {
-    drumEngine.clearCustomSample(channelId);
-    setCustomSamples((prev) => {
-      const next = { ...prev };
-      delete next[channelId];
-      return next;
-    });
-  }, []);
+  const handleClearSample = useCallback(
+    (channelId) => {
+      drumEngine.clearCustomSample(channelId);
+      resetSampleTrim(channelId);
+      setCustomSamples((prev) => {
+        const next = { ...prev };
+        delete next[channelId];
+        return next;
+      });
+    },
+    [resetSampleTrim]
+  );
 
   const handleTapTempo = useCallback(() => {
     const now = performance.now();
@@ -1209,6 +1247,8 @@ export default function App() {
             onAudition={handleAudition}
             onLoadSample={handleLoadSample}
             onClearSample={handleClearSample}
+            onOpenSampleBrowser={(chId) => setSampleBrowserChannelId(chId)}
+            onOpenSampleTrim={(chId) => setTrimModalChannelId(chId)}
             onSaveGroove={handleSaveGroove}
             historyCount={history.length}
             canStepBack={canStepBack}
@@ -1232,6 +1272,7 @@ export default function App() {
             onAudition={handleAudition}
             customSamples={customSamples}
             onOpenSampleBrowser={(chId) => setSampleBrowserChannelId(chId)}
+            onOpenSampleTrim={(chId) => setTrimModalChannelId(chId)}
             onClearSample={handleClearSample}
             isPlaying={isPlaying}
             bpm={bpm}
@@ -1282,6 +1323,16 @@ export default function App() {
         onUploadFile={handleLoadSample}
         onSlurpUrl={handleSlurpSampleFromUrl}
         onClearSample={handleClearSample}
+      />
+
+      <SampleTrimModal
+        isOpen={trimModalChannelId !== null}
+        channel={DRUM_CHANNELS.find((c) => c.id === trimModalChannelId) || null}
+        sampleName={trimModalChannelId ? customSamples[trimModalChannelId] || '' : ''}
+        channelMixer={trimModalChannelId ? mixer[trimModalChannelId] : null}
+        onClose={() => setTrimModalChannelId(null)}
+        onUpdateChannel={handleUpdateChannel}
+        onOpenSampleBrowser={(chId) => setSampleBrowserChannelId(chId)}
       />
 
       <HistoryDrawer

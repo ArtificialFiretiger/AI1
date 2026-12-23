@@ -279,15 +279,51 @@ export function triggerDrumVoice({
     const src = ctx.createBufferSource();
     src.buffer = customBuffer;
     src.playbackRate.setValueAtTime(pitchRatio, time);
+
+    const totalBufDur = Math.max(0.005, customBuffer.duration);
+    const startNorm = Math.max(0, Math.min(0.999, Number(channelParams.sampleStart) || 0));
+    const rawEnd = channelParams.sampleEnd;
+    const endNorm =
+      rawEnd == null || !Number.isFinite(Number(rawEnd))
+        ? 1
+        : Math.max(startNorm + 0.001, Math.min(1, Number(rawEnd)));
+
+    const startOffset = startNorm * totalBufDur;
+    const sliceBufferDur = Math.max(0.005, (endNorm - startNorm) * totalBufDur);
+    const fullPlayDur = sliceBufferDur / pitchRatio;
+
+    // By default (sampleHold !== false), play the entire selected region with
+    // gentle click-free fades instead of truncating long samples.
+    const useFullSlice = channelParams.sampleHold !== false;
+    const decayPct = Math.max(0.08, Math.min(1, channelParams.decay ?? 0.5));
+    const playDur = useFullSlice
+      ? fullPlayDur
+      : Math.max(0.04, fullPlayDur * decayPct);
+
     const env = ctx.createGain();
-    const dur = Math.min(customBuffer.duration / pitchRatio, 0.12 + decayScale * 1.4);
-    env.gain.setValueAtTime(1, time);
-    env.gain.setValueAtTime(1, time + Math.max(0.02, dur * 0.75));
-    env.gain.exponentialRampToValueAtTime(0.0001, time + dur);
+    const fadeIn = Math.min(0.004, playDur * 0.15);
+    if (fadeIn > 0.0005) {
+      env.gain.setValueAtTime(0.0001, time);
+      env.gain.linearRampToValueAtTime(1, time + fadeIn);
+    } else {
+      env.gain.setValueAtTime(1, time);
+    }
+
+    if (useFullSlice) {
+      const fadeOut = Math.min(0.015, playDur * 0.2);
+      const holdUntil = Math.max(time + fadeIn, time + playDur - fadeOut);
+      env.gain.setValueAtTime(1, holdUntil);
+      env.gain.exponentialRampToValueAtTime(0.0001, time + playDur);
+    } else {
+      const holdUntil = Math.max(time + fadeIn, time + playDur * 0.65);
+      env.gain.setValueAtTime(1, holdUntil);
+      env.gain.exponentialRampToValueAtTime(0.0001, time + playDur);
+    }
+
     src.connect(env);
     env.connect(entryNode);
-    src.start(time);
-    src.stop(time + dur + 0.03);
+    src.start(time, startOffset, sliceBufferDur);
+    src.stop(time + playDur + 0.03);
     if (channelId === 'ohh') registerOpenHat(ctx, env, time);
     return;
   }
@@ -1017,6 +1053,76 @@ class LiveDrumEngine {
 
   getCustomSample(channelId) {
     return this.customBuffers.get(channelId) || null;
+  }
+
+  getCustomSampleBuffer(channelId) {
+    return this.customBuffers.get(channelId)?.buffer || null;
+  }
+
+  previewCustomSampleSlice({
+    channelId,
+    startNorm = 0,
+    endNorm = 1,
+    pitch = 0,
+    volume = 0.9,
+    decay = 0.5,
+    sampleHold = true,
+  }) {
+    const entry = this.customBuffers.get(channelId);
+    if (!entry?.buffer) return null;
+    const ctx = this.unlock();
+    const buf = entry.buffer;
+    const totalDur = Math.max(0.005, buf.duration);
+    const sNorm = Math.max(0, Math.min(0.999, Number(startNorm) || 0));
+    const eNorm = Math.max(sNorm + 0.001, Math.min(1, Number(endNorm) || 1));
+    const pitchRatio = Math.pow(2, Math.max(-24, Math.min(24, Number(pitch) || 0)) / 12);
+    const startOffset = sNorm * totalDur;
+    const sliceBufferDur = Math.max(0.005, (eNorm - sNorm) * totalDur);
+    const fullPlayDur = sliceBufferDur / pitchRatio;
+    const useFull = sampleHold !== false;
+    const decayPct = Math.max(0.08, Math.min(1, Number(decay) || 0.5));
+    const playDur = useFull ? fullPlayDur : Math.max(0.04, fullPlayDur * decayPct);
+
+    const now = ctx.currentTime;
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    src.playbackRate.setValueAtTime(pitchRatio, now);
+
+    const env = ctx.createGain();
+    const gainLevel = Math.max(0.05, Math.min(1.1, Number(volume) || 0.9));
+    const fadeIn = Math.min(0.004, playDur * 0.15);
+    const fadeOut = Math.min(0.015, playDur * 0.2);
+    env.gain.setValueAtTime(0.0001, now);
+    env.gain.linearRampToValueAtTime(gainLevel, now + fadeIn);
+    if (useFull) {
+      env.gain.setValueAtTime(gainLevel, Math.max(now + fadeIn, now + playDur - fadeOut));
+      env.gain.exponentialRampToValueAtTime(0.0001, now + playDur);
+    } else {
+      env.gain.setValueAtTime(gainLevel, Math.max(now + fadeIn, now + playDur * 0.65));
+      env.gain.exponentialRampToValueAtTime(0.0001, now + playDur);
+    }
+
+    src.connect(env);
+    env.connect(this.bus ? this.bus.input : ctx.destination);
+    src.start(now, startOffset, sliceBufferDur);
+    src.stop(now + playDur + 0.03);
+
+    return {
+      startNorm: sNorm,
+      endNorm: sNorm + (playDur * pitchRatio) / totalDur,
+      durationMs: playDur * 1000,
+      stop: () => {
+        try {
+          const stopAt = ctx.currentTime;
+          env.gain.cancelScheduledValues(stopAt);
+          env.gain.setValueAtTime(Math.max(0.0001, env.gain.value), stopAt);
+          env.gain.exponentialRampToValueAtTime(0.0001, stopAt + 0.015);
+          src.stop(stopAt + 0.02);
+        } catch {
+          // Already stopped
+        }
+      },
+    };
   }
 
   getCustomBuffersMap() {

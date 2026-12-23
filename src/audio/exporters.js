@@ -76,14 +76,45 @@ export async function renderWavBlob({
     const chM = mixer[ch.id];
     return (chM?.reverb ?? 0) > 0.005 || (chM?.delay ?? 0) > 0.005;
   });
-  const tailSec = hasFx ? 2.6 : 1.4; // preserve cymbal/reverb/delay tail cleanly
+  const anySolo = DRUM_CHANNELS.some((ch) => mixer[ch.id]?.solo);
+  let maxSampleTail = 0;
+  for (const ch of DRUM_CHANNELS) {
+    if (soloChannelId && ch.id !== soloChannelId) continue;
+    const buf = customBuffers[ch.id];
+    if (!buf) continue;
+    const chM = mixer[ch.id];
+    if (!soloChannelId && (chM?.muted || (anySolo && !chM?.solo))) continue;
+    const startNorm = Math.max(0, Math.min(0.999, Number(chM?.sampleStart) || 0));
+    const rawEnd = chM?.sampleEnd;
+    const endNorm =
+      rawEnd == null || !Number.isFinite(Number(rawEnd))
+        ? 1
+        : Math.max(startNorm + 0.001, Math.min(1, Number(rawEnd)));
+    const sliceDur = Math.max(0.005, (endNorm - startNorm) * buf.duration);
+    const useFullSlice = chM?.sampleHold !== false;
+    const decayPct = Math.max(0.08, Math.min(1, chM?.decay ?? 0.5));
+    const steps = pattern[ch.id] || [];
+    for (let s = 0; s < totalSteps; s++) {
+      const cell = steps[s];
+      if (!cell || !cell.active) continue;
+      const stepPitch = Math.max(-12, Math.min(12, Math.round(cell.pitch || 0)));
+      const pitchRatio = Math.pow(
+        2,
+        Math.max(-24, Math.min(24, (chM?.pitch ?? 0) + stepPitch)) / 12
+      );
+      const fullPlayDur = sliceDur / pitchRatio;
+      const playDur = useFullSlice ? fullPlayDur : Math.max(0.04, fullPlayDur * decayPct);
+      const baseTime = getStepTimeOffset(s, stepSec, swing);
+      const overshoot = baseTime + playDur - loopDuration;
+      if (overshoot > maxSampleTail) maxSampleTail = overshoot;
+    }
+  }
+  const tailSec = Math.max(hasFx ? 2.6 : 1.4, Math.min(24, maxSampleTail + 0.2));
   const totalSamples = Math.ceil((loopDuration + tailSec) * sampleRate);
 
   const offline = new OfflineAudioContext(2, totalSamples, sampleRate);
   const bus = createMasterBus(offline, masterParams, bpm);
   bus.output.connect(offline.destination);
-
-  const anySolo = DRUM_CHANNELS.some((ch) => mixer[ch.id]?.solo);
 
   for (const ch of DRUM_CHANNELS) {
     if (soloChannelId && ch.id !== soloChannelId) continue;

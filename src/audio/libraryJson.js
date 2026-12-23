@@ -27,6 +27,8 @@ export function normalizeMixer(rawMixer) {
   const out = {};
   for (const ch of DRUM_CHANNELS) {
     const src = rawMixer && typeof rawMixer === 'object' ? rawMixer[ch.id] : null;
+    const sampleStart = clampNumber(src?.sampleStart, 0, 0.995, 0);
+    const sampleEnd = clampNumber(src?.sampleEnd, sampleStart + 0.005, 1, 1);
     out[ch.id] = {
       volume: clampNumber(src?.volume, 0, 1.1, ch.defaultVolume),
       pan: clampNumber(src?.pan, -1, 1, ch.defaultPan),
@@ -35,6 +37,9 @@ export function normalizeMixer(rawMixer) {
       drive: clampNumber(src?.drive, 0, 1, ch.defaultDrive),
       reverb: clampNumber(src?.reverb, 0, 1, ch.defaultReverb ?? 0),
       delay: clampNumber(src?.delay, 0, 1, ch.defaultDelay ?? 0),
+      sampleStart,
+      sampleEnd,
+      sampleHold: src?.sampleHold !== false,
       muted: Boolean(src?.muted),
       solo: Boolean(src?.solo),
     };
