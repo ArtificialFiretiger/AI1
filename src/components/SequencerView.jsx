@@ -5,6 +5,7 @@ import {
   Dices,
   Eraser,
   History,
+  ListMusic,
   Lock,
   Minus,
   Pause,
@@ -72,6 +73,7 @@ export default function SequencerView({
   onClearSample,
   onOpenSampleBrowser,
   onOpenSampleTrim,
+  onOpenLaneRhythm,
   onSaveGroove,
   historyCount,
   canStepBack,
@@ -412,11 +414,11 @@ export default function SequencerView({
         </div>
 
         <div className="overflow-x-auto pb-1">
-          <div className="min-w-[990px] space-y-1.5">
+          <div className="min-w-[1052px] space-y-1.5">
             {/* Step Number Ruler */}
-            <div className="grid grid-cols-[306px_1fr] items-center gap-3 pb-1">
+            <div className="grid grid-cols-[368px_1fr] items-center gap-3 pb-1">
               <div className="px-1 text-[11px] font-medium text-ink-subtle">
-                Channel · M / S · Lock · Roll
+                Channel · M / S · Lock · Rhythm · Roll
               </div>
               <div className="grid grid-cols-16 gap-1.5">
                 {Array.from({ length: 16 }).map((_, i) => {
@@ -453,7 +455,7 @@ export default function SequencerView({
               return (
                 <div
                   key={ch.id}
-                  className={`grid grid-cols-[306px_1fr] items-center gap-3 rounded-lg border px-2 py-1.5 transition-colors ${
+                  className={`grid grid-cols-[368px_1fr] items-center gap-3 rounded-lg border px-2 py-1.5 transition-colors ${
                     isSelected
                       ? 'border-amber-accent/40 bg-panel/70'
                       : 'border-transparent hover:bg-panel/40'
@@ -530,6 +532,18 @@ export default function SequencerView({
                       className="inline-flex h-8 w-7 items-center justify-center rounded border border-line bg-well text-ink-subtle transition-colors hover:border-line-strong hover:text-ink cursor-pointer shrink-0"
                     >
                       <RefreshCw className="h-3.5 w-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      title={`Choose rhythm pattern for ${ch.name}`}
+                      aria-label={`Choose rhythm pattern for ${ch.name}`}
+                      onClick={() => {
+                        onSelectChannel(ch.id);
+                        onOpenLaneRhythm?.(ch.id);
+                      }}
+                      className="inline-flex h-8 w-7 items-center justify-center rounded border border-line bg-well text-ink-subtle transition-colors hover:border-amber-accent/60 hover:text-amber-bright cursor-pointer shrink-0"
+                    >
+                      <ListMusic className="h-3.5 w-3.5" />
                     </button>
 
                     {customName ? (
@@ -653,7 +667,7 @@ export default function SequencerView({
             })}
             {/* Divider + Aligned Velocity / Pitch / Pan / Trim Lane */}
             <div className="mt-3 border-t border-line pt-3">
-              <div className="grid grid-cols-[306px_1fr] items-start gap-3 rounded-lg border border-transparent px-2 py-1">
+              <div className="grid grid-cols-[368px_1fr] items-start gap-3 rounded-lg border border-transparent px-2 py-1">
                 {/* Left Control Column aligned with Drum Channel Headers */}
                 <div className="flex flex-col gap-2.5 pr-1">
                   <div>

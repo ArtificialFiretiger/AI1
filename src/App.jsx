@@ -20,6 +20,7 @@ import LandingView from './components/LandingView.jsx';
 import ExportModal from './components/ExportModal.jsx';
 import SampleBrowserModal from './components/SampleBrowserModal.jsx';
 import SampleTrimModal from './components/SampleTrimModal.jsx';
+import LaneRhythmModal from './components/LaneRhythmModal.jsx';
 import HistoryDrawer from './components/HistoryDrawer.jsx';
 import {
   DEFAULT_MASTER_PARAMS,
@@ -97,6 +98,7 @@ export default function App() {
   const [isExportOpen, setIsExportOpen] = useState(false);
   const [sampleBrowserChannelId, setSampleBrowserChannelId] = useState(null);
   const [trimModalChannelId, setTrimModalChannelId] = useState(null);
+  const [rhythmModalChannelId, setRhythmModalChannelId] = useState(null);
 
   const [genreId, setGenreId] = useState(initialPreset.genreId);
   const [kitId, setKitId] = useState(initialPreset.kitId);
@@ -489,6 +491,77 @@ export default function App() {
       handleAudition(channelId);
     },
     [pattern, genreId, kitId, bpm, swing, bars, density, handleAudition, recordHistory]
+  );
+
+  const handleApplyLaneRhythm = useCallback(
+    (channelId, rhythm, { mode = 'replace', scope = 'all', includePitch = true } = {}) => {
+      const ch = DRUM_CHANNELS.find((c) => c.id === channelId);
+      const startIdx = scope === 'page' && bars === 2 ? activePage * 16 : 0;
+      const endIdx = scope === 'page' && bars === 2 ? startIdx + 16 : 32;
+
+      const currentRow = pattern[channelId] || [];
+      const nextRow = Array.from({ length: 32 }, (_, i) => {
+        const existing = currentRow[i] || {
+          active: false,
+          velocity: 100,
+          roll: 1,
+          pitch: 0,
+          pan: 0,
+        };
+        if (i < startIdx || i >= endIdx) {
+          return { ...existing };
+        }
+        const presetHit = rhythm.steps[i];
+        if (presetHit) {
+          return {
+            active: true,
+            velocity: Math.max(16, Math.min(127, Math.round(presetHit.velocity ?? 108))),
+            roll: Math.max(1, Math.min(4, Math.round(presetHit.roll ?? 1))),
+            pitch: includePitch
+              ? Math.max(-12, Math.min(12, Math.round(presetHit.pitch ?? 0)))
+              : 0,
+            pan: existing.pan ?? 0,
+          };
+        }
+        if (mode === 'merge') {
+          return { ...existing };
+        }
+        return { active: false, velocity: 100, roll: 1, pitch: 0, pan: 0 };
+      });
+
+      const nextPattern = { ...pattern, [channelId]: nextRow };
+      setPattern(nextPattern);
+      setActivePresetId(null);
+      setSelectedChannelId(channelId);
+      recordHistory({
+        source: `${ch ? ch.name : channelId}: ${rhythm.name}`,
+        genreId,
+        kitId,
+        bpm,
+        swing,
+        bars,
+        density,
+        pattern: nextPattern,
+      });
+      showNotice(
+        `${mode === 'merge' ? 'Layered' : 'Applied'} ${rhythm.name} on ${ch ? ch.name : channelId}.`,
+        'ok'
+      );
+      handleAudition(channelId);
+    },
+    [
+      pattern,
+      bars,
+      activePage,
+      genreId,
+      kitId,
+      bpm,
+      swing,
+      density,
+      recordHistory,
+      showNotice,
+      handleAudition,
+    ]
   );
 
   const handleToggleStep = useCallback(
@@ -1249,6 +1322,7 @@ export default function App() {
             onClearSample={handleClearSample}
             onOpenSampleBrowser={(chId) => setSampleBrowserChannelId(chId)}
             onOpenSampleTrim={(chId) => setTrimModalChannelId(chId)}
+            onOpenLaneRhythm={(chId) => setRhythmModalChannelId(chId)}
             onSaveGroove={handleSaveGroove}
             historyCount={history.length}
             canStepBack={canStepBack}
@@ -1333,6 +1407,15 @@ export default function App() {
         onClose={() => setTrimModalChannelId(null)}
         onUpdateChannel={handleUpdateChannel}
         onOpenSampleBrowser={(chId) => setSampleBrowserChannelId(chId)}
+      />
+
+      <LaneRhythmModal
+        isOpen={rhythmModalChannelId !== null}
+        channel={DRUM_CHANNELS.find((c) => c.id === rhythmModalChannelId) || null}
+        bars={bars}
+        activePage={activePage}
+        onClose={() => setRhythmModalChannelId(null)}
+        onApplyRhythm={handleApplyLaneRhythm}
       />
 
       <HistoryDrawer
